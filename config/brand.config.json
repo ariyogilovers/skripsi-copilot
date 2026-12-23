@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "1.0.0",
+  "brand": {
+    "name": "TuntasSkripsi",
+    "slug": "tuntasskripsi",
+    "tagline": "AI Copilot & Auto-Format Akademik - Bukan Joki, 100% Karya Sendiri",
+    "shortDescription": "Rapikan format skripsi .docx sesuai pedoman kampus, temukan jurnal DOI asli, dan tuntaskan revisi dosen lebih cepat secara etis.",
+    "ethicsBadge": "Bukan Joki, 100% Karya Sendiri",
+    "supportEmail": "halo@tuntasskripsi.id",
+    "currency": "IDR",
+    "locale": "id-ID"
+  },
+  "pricingPlans": [
+    {
+      "code": "free",
+      "name": "Gratis",
+      "priceIdr": 0,
+      "durationDays": 30,
+      "billingLabel": "Selamanya / uji coba",
+      "creditsQuota": 20,
+      "dailyFairUseCap": 10,
+      "maxDocxExports": 2,
+      "badge": "Coba Gratis",
+      "recommended": false,
+      "highlights": [
+        "20 kredit uji coba per 30 hari (FUP 10 kredit/hari)",
+        "Auto-Format .docx hingga 2 kali ekspor",
+        "Pencari jurnal DOI asli (OpenAlex & CrossRef)",
+        "Cocok untuk cek kerapian sebelum upgrade"
+      ]
+    },
+    {
+      "code": "kepepet_14d",
+      "name": "Paket Kepepet",
+      "priceIdr": 29000,
+      "durationDays": 14,
+      "billingLabel": "Rp 29.000 / 14 hari",
+      "creditsQuota": 120,
+      "dailyFairUseCap": 45,
+      "maxDocxExports": 15,
+      "badge": "Paling Ringan",
+      "recommended": false,
+      "highlights": [
+        "120 kredit aktif 14 hari (FUP 45 kredit/hari)",
+        "Sekali bayar QRIS tanpa langganan otomatis",
+        "Auto-Format .docx, Jurnal DOI & Lab Revisi",
+        "Pas untuk kebut revisi jelang sempro/sidang"
+      ]
+    },
+    {
+      "code": "pro_monthly",
+      "name": "Pro Bulanan",
+      "priceIdr": 79000,
+      "durationDays": 30,
+      "billingLabel": "Rp 79.000 / 30 hari",
+      "creditsQuota": 350,
+      "dailyFairUseCap": 80,
+      "maxDocxExports": 50,
+      "badge": "Paling Populer",
+      "recommended": true,
+      "highlights": [
+        "350 kredit aktif 30 hari (FUP 80 kredit/hari)",
+        "Akses penuh Auto-Format, Jurnal DOI, Lab Revisi",
+        "Siap dipakai untuk Auto-PPT & Simulasi Sidang",
+        "Prioritas antrean proses dokumen"
+      ]
+    },
+    {
+      "code": "pro_quarterly",
+      "name": "Paket 3 Bulan",
+      "priceIdr": 179000,
+      "durationDays": 90,
+      "billingLabel": "Rp 179.000 / 90 hari",
+      "creditsQuota": 1100,
+      "dailyFairUseCap": 100,
+      "maxDocxExports": 180,
+      "badge": "Paling Hemat",
+      "recommended": false,
+      "highlights": [
+        "1.100 kredit aktif 90 hari (FUP 100 kredit/hari)",
+        "Hemat ~24% dibanding beli bulanan (Rp 59.667/bln)",
+        "Kawal naskah dari Proposal Bab 1 sampai Sidang",
+        "Cocok untuk S1, Tesis S2, dan KTI Kesehatan"
+      ]
+    }
+  ],
+  "creditRules": [
+    {
+      "featureCode": "auto_format_docx",
+      "label": "Auto-Format .docx",
+      "costCredits": 5,
+      "unit": "per ekspor dokumen",
+      "requiresAi": false,
+      "maxInputChars": 250000,
+      "fupNote": "Diproses mesin python-docx deterministik; kuota menjaga kestabilan antrean server."
+    },
+    {
+      "featureCode": "journal_doi_search",
+      "label": "Cari Jurnal DOI",
+      "costCredits": 2,
+      "unit": "per sesi pencarian & validasi DOI",
+      "requiresAi": false,
+      "maxInputChars": 1000,
+      "fupNote": "Menggunakan API publik OpenAlex & CrossRef (0 halusinasi DOI)."
+    },
+    {
+      "featureCode": "revision_lab",
+      "label": "Lab Revisi",
+      "costCredits": 8,
+      "unit": "per sesi analisis catatan revisi dosen",
+      "requiresAi": true,
+      "maxInputChars": 12000,
+      "fupNote": "Dibatasi maksimal 12.000 karakter per sesi dengan model LLM hemat (Gemini Flash / GPT-4o-mini)."
+    },
+    {
+      "featureCode": "auto_ppt_sidang",
+      "label": "Auto-PPT",
+      "costCredits": 10,
+      "unit": "per deck 10-15 slide .pptx",
+      "requiresAi": true,
+      "maxInputChars": 30000,
+      "fupNote": "Ringkasan terstruktur + generator slide python-pptx."
+    },
+    {
+      "featureCode": "defense_simulation",
+      "label": "Simulasi Sidang",
+      "costCredits": 12,
+      "unit": "per sesi tanya-jawab dosen penguji AI",
+      "requiresAi": true,
+      "maxInputChars": 20000,
+      "maxTurnsPerSession": 8,
+      "fupNote": "Maksimal 8 ronde tanya-jawab per sesi untuk menjaga kualitas konteks dan margin biaya token."
+    }
+  ],
+  "guardrails": {
+    "blockOnInsufficientCredits": true,
+    "allowNegativeBalance": false,
+    "enforceDailyFairUseCap": true,
+    "estimatedCostPerCreditIdr": 120,
+    "maxConcurrentRequestsPerUser": 2
+  }
+}

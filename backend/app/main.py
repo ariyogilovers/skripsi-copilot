@@ -1,0 +1,46 @@
+"""FastAPI entrypoint for Skripsi Copilot backend."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import get_settings
+from app.db import init_db
+from app.routers.brand import router as brand_router
+from app.routers.credits import router as credits_router
+from app.routers.health import router as health_router
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.storage_mode == "sqlite_local":
+        init_db(settings.sqlite_db_path)
+    yield
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="TuntasSkripsi API (Skripsi Copilot)",
+        version=settings.app_version,
+        description="Backend fondasi Platform Skripsi AI (Anti-Joki, Auto-Format, Jurnal DOI, Credit Guard).",
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.include_router(health_router)
+    app.include_router(brand_router)
+    app.include_router(credits_router)
+    return app
+
+
+app = create_app()

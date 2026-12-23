@@ -1,0 +1,230 @@
+"""Local SQLite database setup aligned 1:1 with supabase/migrations/001_initial_schema.sql."""
+
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List, Tuple
+
+EXPECTED_TABLES: Tuple[str, ...] = (
+    "campus_profiles",
+    "users",
+    "credit_wallets",
+    "credit_ledger",
+    "projects",
+    "documents",
+    "orders",
+    "referrals",
+)
+
+SQLITE_SCHEMA_STATEMENTS: Tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS campus_profiles (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        campus_name TEXT NOT NULL,
+        degree_level TEXT NOT NULL DEFAULT 'S1' CHECK (degree_level IN ('D3', 'D4', 'S1', 'S2', 'S3', 'KTI')),
+        config_json TEXT NOT NULL DEFAULT '{}',
+        is_verified INTEGER NOT NULL DEFAULT 0 CHECK (is_verified IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        full_name TEXT NOT NULL DEFAULT '',
+        campus_slug TEXT NULL,
+        role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'affiliate', 'admin')),
+        plan_code TEXT NOT NULL DEFAULT 'free' CHECK (plan_code IN ('free', 'kepepet_14d', 'pro_monthly', 'pro_quarterly')),
+        plan_expires_at TEXT NULL,
+        referral_code TEXT NOT NULL UNIQUE,
+        referred_by_user_id TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (referred_by_user_id IS NULL OR referred_by_user_id <> id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS credit_wallets (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+        period_quota INTEGER NOT NULL DEFAULT 20 CHECK (period_quota >= 0),
+        daily_used INTEGER NOT NULL DEFAULT 0 CHECK (daily_used >= 0),
+        daily_cap INTEGER NOT NULL DEFAULT 10 CHECK (daily_cap >= 0),
+        last_daily_reset_at TEXT NOT NULL,
+        total_spent INTEGER NOT NULL DEFAULT 0 CHECK (total_spent >= 0),
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS credit_ledger (
+        id TEXT PRIMARY KEY,
+        wallet_id TEXT NOT NULL REFERENCES credit_wallets(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        entry_type TEXT NOT NULL CHECK (entry_type IN ('grant', 'debit', 'refund', 'expire', 'adjustment')),
+        feature_code TEXT NULL,
+        amount INTEGER NOT NULL CHECK (amount > 0),
+        balance_after INTEGER NOT NULL CHECK (balance_after >= 0),
+        estimated_api_cost_idr INTEGER NOT NULL DEFAULT 0 CHECK (estimated_api_cost_idr >= 0),
+        reference_id TEXT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        degree_level TEXT NOT NULL DEFAULT 'S1' CHECK (degree_level IN ('D3', 'D4', 'S1', 'S2', 'S3', 'KTI')),
+        campus_profile_id TEXT NULL REFERENCES campus_profiles(id) ON DELETE SET NULL,
+        citation_style TEXT NOT NULL DEFAULT 'APA7' CHECK (citation_style IN ('APA7', 'IEEE', 'HARVARD', 'CHICAGO')),
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'formatting', 'revising', 'ready_defense', 'completed')),
+        word_count INTEGER NOT NULL DEFAULT 0 CHECK (word_count >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        doc_type TEXT NOT NULL CHECK (doc_type IN ('source_docx', 'formatted_docx', 'export_pdf', 'defense_pptx', 'dataset_csv', 'revision_note')),
+        file_name TEXT NOT NULL,
+        storage_path TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        file_size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (file_size_bytes >= 0),
+        status TEXT NOT NULL DEFAULT 'uploaded' CHECK (status IN ('uploaded', 'processing', 'ready', 'failed')),
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS orders (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        plan_code TEXT NOT NULL CHECK (plan_code IN ('free', 'kepepet_14d', 'pro_monthly', 'pro_quarterly')),
+        amount_idr INTEGER NOT NULL CHECK (amount_idr >= 0),
+        credits_granted INTEGER NOT NULL DEFAULT 0 CHECK (credits_granted >= 0),
+        payment_provider TEXT NOT NULL DEFAULT 'local_simulator' CHECK (payment_provider IN ('local_simulator', 'mayar', 'midtrans', 'xendit')),
+        payment_method TEXT NOT NULL DEFAULT 'qris',
+        external_ref TEXT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired', 'failed', 'refunded')),
+        paid_at TEXT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS referrals (
+        id TEXT PRIMARY KEY,
+        referrer_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        referred_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        order_id TEXT NULL REFERENCES orders(id) ON DELETE SET NULL,
+        commission_rate REAL NOT NULL DEFAULT 0.20 CHECK (commission_rate >= 0 AND commission_rate <= 0.50),
+        commission_amount_idr INTEGER NOT NULL DEFAULT 0 CHECK (commission_amount_idr >= 0),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'paid', 'rejected')),
+        created_at TEXT NOT NULL,
+        paid_out_at TEXT NULL,
+        CHECK (referrer_user_id <> referred_user_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_users_plan_code ON users(plan_code)",
+    "CREATE INDEX IF NOT EXISTS idx_credit_ledger_user_created ON credit_ledger(user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_documents_project_id ON documents(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_orders_user_status ON orders(user_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_referrals_referrer_status ON referrals(referrer_user_id, status)",
+)
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_connection(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+
+def init_db(db_path: Path) -> List[str]:
+    with get_connection(db_path) as conn:
+        for statement in SQLITE_SCHEMA_STATEMENTS:
+            conn.execute(statement)
+        conn.commit()
+    return get_ready_tables(db_path)
+
+
+def get_ready_tables(db_path: Path) -> List[str]:
+    if not db_path.exists():
+        return []
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).fetchall()
+    existing = {row["name"] for row in rows}
+    return [table for table in EXPECTED_TABLES if table in existing]
+
+
+def create_user_with_wallet(
+    db_path: Path,
+    email: str,
+    full_name: str = "Mahasiswa Uji",
+    plan_code: str = "free",
+    initial_credits: int = 20,
+    daily_cap: int = 10,
+    referral_code: str | None = None,
+) -> tuple[str, str]:
+    """Create a user, wallet, and initial grant ledger record in local SQLite."""
+    now = utc_now_iso()
+    user_id = str(uuid.uuid4())
+    wallet_id = str(uuid.uuid4())
+    ref_code = referral_code or f"REF-{user_id[:8].upper()}"
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, full_name, role, plan_code, referral_code, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, 'student', ?, ?, 1, ?, ?)
+            """,
+            (user_id, email, full_name, plan_code, ref_code, now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO credit_wallets (id, user_id, balance, period_quota, daily_used, daily_cap, last_daily_reset_at, total_spent, updated_at)
+            VALUES (?, ?, ?, ?, 0, ?, ?, 0, ?)
+            """,
+            (wallet_id, user_id, initial_credits, initial_credits, daily_cap, now, now),
+        )
+        if initial_credits > 0:
+            conn.execute(
+                """
+                INSERT INTO credit_ledger (
+                    id, wallet_id, user_id, entry_type, feature_code, amount,
+                    balance_after, estimated_api_cost_idr, reference_id, description, created_at
+                )
+                VALUES (?, ?, ?, 'grant', NULL, ?, ?, 0, ?, ?, ?)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    wallet_id,
+                    user_id,
+                    initial_credits,
+                    initial_credits,
+                    f"init-{plan_code}",
+                    f"Alokasi awal paket {plan_code}",
+                    now,
+                ),
+            )
+        conn.commit()
+    return user_id, wallet_id
