@@ -1,0 +1,712 @@
+"""Skripsi Studio project, chapter, outline, and reference persistence service."""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.db import get_connection, utc_now_iso
+from app.schemas.models import (
+    BrandConfig,
+    ChapterOutlineData,
+    ChapterUpdateRequest,
+    ChapterUpdateResponse,
+    MethodologyRecommendation,
+    OutlineGenerateRequest,
+    OutlineGenerateResponse,
+    OutlineMeta,
+    ProjectChapterResponse,
+    ProjectCreateRequest,
+    ProjectDetailResponse,
+    ProjectReferenceCreateRequest,
+    ProjectReferenceResponse,
+    ProjectSummaryResponse,
+    ProjectUpdateRequest,
+    ReferenceSaveResponse,
+)
+from app.services.credit_service import consume_user_credits, get_feature_rule
+from app.services.journal_service import normalize_doi
+from app.services.llm_adapter import (
+    STUDIO_ETHICS_REMINDER,
+    OutlineInput,
+    generate_outline_content,
+)
+
+DEFAULT_CHAPTERS: Tuple[Tuple[int, str, str], ...] = (
+    (1, "BAB I", "PENDAHULUAN"),
+    (2, "BAB II", "TINJAUAN PUSTAKA"),
+    (3, "BAB III", "METODE PENELITIAN"),
+    (4, "BAB IV", "HASIL DAN PEMBAHASAN"),
+    (5, "BAB V", "PENUTUP"),
+)
+
+VALID_DEGREE_LEVELS = {"D3", "D4", "S1", "S2", "S3", "KTI"}
+VALID_CITATION_STYLES = {"APA7", "IEEE", "HARVARD", "CHICAGO"}
+VALID_PROJECT_STATUSES = {"draft", "formatting", "revising", "ready_defense", "completed"}
+VALID_CHAPTER_STATUSES = {"not_started", "outlined", "drafting", "revised", "completed"}
+
+CHAPTER_STATUS_WEIGHT: Dict[str, int] = {
+    "not_started": 0,
+    "outlined": 25,
+    "drafting": 55,
+    "revised": 80,
+    "completed": 100,
+}
+
+
+class StudioError(Exception):
+    """Base error for Studio project operations."""
+
+
+class ProjectNotFoundError(StudioError):
+    """Raised when a project is missing or does not belong to the user."""
+
+
+class StudioValidationError(StudioError):
+    """Raised on invalid student input for Studio operations."""
+
+
+def _strip_html(html: str) -> str:
+    no_tags = re.sub(r"<[^>]+>", " ", html or "")
+    return re.sub(r"\s+", " ", no_tags).strip()
+
+
+def count_words(text: str) -> int:
+    tokens = re.findall(r"[A-Za-z0-9\u00C0-\u024F]+(?:[-'][A-Za-z0-9\u00C0-\u024F]+)*", text or "")
+    return len(tokens)
+
+
+def _safe_json_loads(raw: str | None, default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return default
+
+
+def _compute_progress(chapter_statuses: List[str]) -> Tuple[int, int, int]:
+    if not chapter_statuses:
+        return 0, 0, 0
+    total_score = sum(CHAPTER_STATUS_WEIGHT.get(st, 0) for st in chapter_statuses)
+    progress_percent = round(total_score / len(chapter_statuses))
+    outlined_count = sum(1 for st in chapter_statuses if st != "not_started")
+    completed_count = sum(1 for st in chapter_statuses if st == "completed")
+    return int(progress_percent), int(outlined_count), int(completed_count)
+
+
+def _parse_outline_meta(raw_json: str | None) -> OutlineMeta:
+    parsed = _safe_json_loads(raw_json, {})
+    if not isinstance(parsed, dict):
+        parsed = {}
+    method_raw = parsed.get("methodologyRecommendation")
+    method_obj = (
+        MethodologyRecommendation.model_validate(method_raw)
+        if isinstance(method_raw, dict) and any(method_raw.values())
+        else None
+    )
+    return OutlineMeta(
+        titleOptions=[str(t) for t in parsed.get("titleOptions", []) if str(t).strip()],
+        problemStatements=[str(p) for p in parsed.get("problemStatements", []) if str(p).strip()],
+        researchObjectives=[str(o) for o in parsed.get("researchObjectives", []) if str(o).strip()],
+        methodologyRecommendation=method_obj,
+        providerUsed=str(parsed.get("providerUsed", "")),
+        ethicsReminder=str(parsed.get("ethicsReminder", "")),
+        generatedAt=parsed.get("generatedAt"),
+    )
+
+
+def _row_to_chapter(row: Any) -> ProjectChapterResponse:
+    outline_raw = _safe_json_loads(row["outline_json"], {})
+    if not isinstance(outline_raw, dict):
+        outline_raw = {}
+    outline_obj = ChapterOutlineData.model_validate(outline_raw)
+    ai_notes = _safe_json_loads(row["ai_notes_json"], [])
+    if not isinstance(ai_notes, list):
+        ai_notes = []
+    return ProjectChapterResponse(
+        id=str(row["id"]),
+        projectId=str(row["project_id"]),
+        chapterNumber=int(row["chapter_number"]),
+        chapterCode=str(row["chapter_code"]),
+        title=str(row["title"]),
+        outline=outline_obj,
+        contentHtml=str(row["content_html"] or ""),
+        contentText=str(row["content_text"] or ""),
+        wordCount=int(row["word_count"] or 0),
+        status=str(row["status"]),
+        aiNotes=ai_notes,
+        updatedAt=str(row["updated_at"]),
+        createdAt=str(row["created_at"]),
+    )
+
+
+def _row_to_reference(row: Any) -> ProjectReferenceResponse:
+    authors = _safe_json_loads(row["authors_json"], [])
+    if not isinstance(authors, list):
+        authors = []
+    return ProjectReferenceResponse(
+        id=str(row["id"]),
+        projectId=str(row["project_id"]),
+        doi=str(row["doi"]),
+        doiUrl=str(row["doi_url"]),
+        title=str(row["title"]),
+        authors=[str(a) for a in authors],
+        year=int(row["year"]) if row["year"] is not None else None,
+        journalName=str(row["journal_name"] or ""),
+        citationApa7=str(row["citation_apa7"] or ""),
+        citationIeee=str(row["citation_ieee"] or ""),
+        citationHarvard=str(row["citation_harvard"] or ""),
+        inTextApa7=str(row["in_text_apa7"] or ""),
+        createdAt=str(row["created_at"]),
+    )
+
+
+def _resolve_campus_profile_id(conn: Any, campus_code: str) -> Optional[str]:
+    slug = (campus_code or "").strip().lower()
+    if not slug:
+        return None
+    row = conn.execute("SELECT id FROM campus_profiles WHERE slug = ?", (slug,)).fetchone()
+    return str(row["id"]) if row is not None else None
+
+
+def _normalize_citation_style(raw_style: str) -> str:
+    cleaned = (raw_style or "APA7").strip().upper().replace(" ", "").replace("-", "")
+    if cleaned not in VALID_CITATION_STYLES:
+        raise StudioValidationError("Gaya daftar pustaka tidak dikenal. Pilih APA7, IEEE, Harvard, atau Chicago.")
+    return cleaned
+
+
+def _normalize_degree_level(raw_degree: str) -> str:
+    cleaned = (raw_degree or "S1").strip().upper()
+    if cleaned not in VALID_DEGREE_LEVELS:
+        raise StudioValidationError("Jenjang pendidikan tidak dikenal. Pilih S1, S2, atau KTI.")
+    return cleaned
+
+
+def list_projects(db_path: Path, user_id: str) -> List[ProjectSummaryResponse]:
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM projects
+            WHERE user_id = ?
+            ORDER BY updated_at DESC, created_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+
+        summaries: List[ProjectSummaryResponse] = []
+        for row in rows:
+            project_id = str(row["id"])
+            ch_rows = conn.execute(
+                "SELECT status, word_count FROM project_chapters WHERE project_id = ? ORDER BY chapter_number ASC",
+                (project_id,),
+            ).fetchall()
+            ref_count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM project_references WHERE project_id = ?",
+                    (project_id,),
+                ).fetchone()[0]
+            )
+            statuses = [str(c["status"]) for c in ch_rows]
+            progress_pct, outlined_count, completed_count = _compute_progress(statuses)
+            total_words = sum(int(c["word_count"] or 0) for c in ch_rows)
+            outline_meta = _parse_outline_meta(row["outline_meta_json"])
+            summaries.append(
+                ProjectSummaryResponse(
+                    id=project_id,
+                    userId=str(row["user_id"]),
+                    title=str(row["title"]),
+                    topic=str(row["topic"] or ""),
+                    major=str(row["major"] or ""),
+                    researchObject=str(row["research_object"] or ""),
+                    degreeLevel=str(row["degree_level"]),
+                    campusCode=str(row["campus_code"] or "ui"),
+                    citationStyle=str(row["citation_style"]),
+                    status=str(row["status"]),
+                    wordCount=total_words,
+                    progressPercent=progress_pct,
+                    outlinedChapters=outlined_count,
+                    completedChapters=completed_count,
+                    referenceCount=ref_count,
+                    hasOutline=len(outline_meta.titleOptions) > 0,
+                    createdAt=str(row["created_at"]),
+                    updatedAt=str(row["updated_at"]),
+                )
+            )
+    return summaries
+
+
+def get_project_detail(db_path: Path, user_id: str, project_id: str) -> ProjectDetailResponse:
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM projects WHERE id = ? AND user_id = ?",
+            (project_id, user_id),
+        ).fetchone()
+        if row is None:
+            raise ProjectNotFoundError("Proyek skripsi tidak ditemukan.")
+
+        ch_rows = conn.execute(
+            "SELECT * FROM project_chapters WHERE project_id = ? ORDER BY chapter_number ASC",
+            (project_id,),
+        ).fetchall()
+        ref_rows = conn.execute(
+            "SELECT * FROM project_references WHERE project_id = ? ORDER BY created_at DESC",
+            (project_id,),
+        ).fetchall()
+
+    chapters = [_row_to_chapter(r) for r in ch_rows]
+    references = [_row_to_reference(r) for r in ref_rows]
+    progress_pct, outlined_count, completed_count = _compute_progress([c.status for c in chapters])
+    total_words = sum(c.wordCount for c in chapters)
+    outline_meta = _parse_outline_meta(row["outline_meta_json"])
+
+    return ProjectDetailResponse(
+        id=str(row["id"]),
+        userId=str(row["user_id"]),
+        title=str(row["title"]),
+        topic=str(row["topic"] or ""),
+        major=str(row["major"] or ""),
+        researchObject=str(row["research_object"] or ""),
+        degreeLevel=str(row["degree_level"]),
+        campusCode=str(row["campus_code"] or "ui"),
+        citationStyle=str(row["citation_style"]),
+        status=str(row["status"]),
+        wordCount=total_words,
+        progressPercent=progress_pct,
+        outlinedChapters=outlined_count,
+        completedChapters=completed_count,
+        referenceCount=len(references),
+        hasOutline=len(outline_meta.titleOptions) > 0,
+        createdAt=str(row["created_at"]),
+        updatedAt=str(row["updated_at"]),
+        outlineMeta=outline_meta,
+        chapters=chapters,
+        references=references,
+    )
+
+
+def create_project(
+    db_path: Path,
+    user_id: str,
+    payload: ProjectCreateRequest,
+) -> ProjectDetailResponse:
+    topic = (payload.topic or "").strip()
+    major = (payload.major or "").strip()
+    research_object = (payload.researchObject or "").strip()
+
+    if not topic:
+        raise StudioValidationError("Isi topik atau ide penelitian Anda terlebih dahulu ya.")
+    if not major:
+        raise StudioValidationError("Isi jurusan atau program studi Anda terlebih dahulu ya.")
+
+    degree_level = _normalize_degree_level(payload.degreeLevel)
+    citation_style = _normalize_citation_style(payload.citationStyle)
+    campus_code = (payload.campusCode or "ui").strip().lower() or "ui"
+
+    raw_title = (payload.title or "").strip()
+    if raw_title:
+        title = raw_title
+    elif research_object:
+        title = f"Rancangan {degree_level}: {topic} pada {research_object}"
+    else:
+        title = f"Rancangan {degree_level}: {topic}"
+
+    now = utc_now_iso()
+    project_id = str(uuid.uuid4())
+
+    with get_connection(db_path) as conn:
+        campus_profile_id = _resolve_campus_profile_id(conn, campus_code)
+        conn.execute(
+            """
+            INSERT INTO projects (
+                id, user_id, title, topic, major, research_object,
+                degree_level, campus_code, campus_profile_id, citation_style,
+                status, word_count, outline_meta_json, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 0, '{}', ?, ?)
+            """,
+            (
+                project_id,
+                user_id,
+                title,
+                topic,
+                major,
+                research_object,
+                degree_level,
+                campus_code,
+                campus_profile_id,
+                citation_style,
+                now,
+                now,
+            ),
+        )
+        for ch_num, ch_code, ch_title in DEFAULT_CHAPTERS:
+            conn.execute(
+                """
+                INSERT INTO project_chapters (
+                    id, project_id, chapter_number, chapter_code, title,
+                    outline_json, content_html, content_text, word_count,
+                    status, ai_notes_json, updated_at, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, '{}', '', '', 0, 'not_started', '[]', ?, ?)
+                """,
+                (str(uuid.uuid4()), project_id, ch_num, ch_code, ch_title, now, now),
+            )
+        conn.commit()
+
+    return get_project_detail(db_path, user_id, project_id)
+
+
+def update_project(
+    db_path: Path,
+    user_id: str,
+    project_id: str,
+    payload: ProjectUpdateRequest,
+) -> ProjectDetailResponse:
+    existing = get_project_detail(db_path, user_id, project_id)
+
+    title = existing.title
+    if payload.title is not None:
+        cleaned_title = payload.title.strip()
+        if not cleaned_title:
+            raise StudioValidationError("Judul proyek tidak boleh kosong.")
+        title = cleaned_title
+
+    topic = existing.topic if payload.topic is None else payload.topic.strip()
+    major = existing.major if payload.major is None else payload.major.strip()
+    research_object = (
+        existing.researchObject if payload.researchObject is None else payload.researchObject.strip()
+    )
+    degree_level = (
+        existing.degreeLevel
+        if payload.degreeLevel is None
+        else _normalize_degree_level(payload.degreeLevel)
+    )
+    citation_style = (
+        existing.citationStyle
+        if payload.citationStyle is None
+        else _normalize_citation_style(payload.citationStyle)
+    )
+    campus_code = (
+        existing.campusCode
+        if payload.campusCode is None
+        else ((payload.campusCode or "ui").strip().lower() or "ui")
+    )
+    status = existing.status
+    if payload.status is not None:
+        cleaned_status = payload.status.strip().lower()
+        if cleaned_status not in VALID_PROJECT_STATUSES:
+            raise StudioValidationError("Status proyek tidak dikenal.")
+        status = cleaned_status
+
+    now = utc_now_iso()
+    with get_connection(db_path) as conn:
+        campus_profile_id = _resolve_campus_profile_id(conn, campus_code)
+        conn.execute(
+            """
+            UPDATE projects
+            SET title = ?, topic = ?, major = ?, research_object = ?,
+                degree_level = ?, campus_code = ?, campus_profile_id = ?,
+                citation_style = ?, status = ?, updated_at = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (
+                title,
+                topic,
+                major,
+                research_object,
+                degree_level,
+                campus_code,
+                campus_profile_id,
+                citation_style,
+                status,
+                now,
+                project_id,
+                user_id,
+            ),
+        )
+        conn.commit()
+
+    return get_project_detail(db_path, user_id, project_id)
+
+
+def generate_project_outline(
+    db_path: Path,
+    brand_config: BrandConfig,
+    user_id: str,
+    project_id: str,
+    payload: OutlineGenerateRequest,
+) -> OutlineGenerateResponse:
+    project = get_project_detail(db_path, user_id, project_id)
+
+    topic = (payload.topic if payload.topic is not None else project.topic).strip()
+    major = (payload.major if payload.major is not None else project.major).strip()
+    research_object = (
+        payload.researchObject if payload.researchObject is not None else project.researchObject
+    ).strip()
+    degree_level = _normalize_degree_level(
+        payload.degreeLevel if payload.degreeLevel is not None else project.degreeLevel
+    )
+
+    if not topic:
+        raise StudioValidationError("Topik penelitian harus diisi agar kerangka Bab I-V dapat disusun.")
+
+    rule = get_feature_rule(brand_config, "outline_generator")
+    total_input_chars = len(topic) + len(major) + len(research_object)
+    if total_input_chars > rule.maxInputChars:
+        raise StudioValidationError(
+            f"Teks masukan terlalu panjang (maksimal {rule.maxInputChars} karakter). "
+            "Kredit Anda tidak terpotong."
+        )
+
+    receipt = consume_user_credits(
+        db_path=db_path,
+        brand_config=brand_config,
+        user_id=user_id,
+        feature_code="outline_generator",
+        quantity=1,
+        reference_id=project_id,
+        description=f"Susun Judul & Outline Bab I-V - {topic[:60]}",
+    )
+
+    generated = generate_outline_content(
+        OutlineInput(
+            topic=topic,
+            major=major,
+            research_object=research_object,
+            degree_level=degree_level,
+        )
+    )
+
+    now = utc_now_iso()
+    outline_meta_payload = {
+        "titleOptions": generated.get("titleOptions", []),
+        "problemStatements": generated.get("problemStatements", []),
+        "researchObjectives": generated.get("researchObjectives", []),
+        "methodologyRecommendation": generated.get("methodologyRecommendation", {}),
+        "providerUsed": generated.get("providerUsed", "local_structured"),
+        "ethicsReminder": generated.get("ethicsReminder", STUDIO_ETHICS_REMINDER),
+        "generatedAt": now,
+    }
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE projects
+            SET topic = ?, major = ?, research_object = ?, degree_level = ?,
+                outline_meta_json = ?, updated_at = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (
+                topic,
+                major,
+                research_object,
+                degree_level,
+                json.dumps(outline_meta_payload, ensure_ascii=False),
+                now,
+                project_id,
+                user_id,
+            ),
+        )
+
+        for ch in generated.get("chapters", []):
+            ch_num = int(ch.get("chapterNumber", 0))
+            if ch_num < 1 or ch_num > 5:
+                continue
+            outline_blob = json.dumps(
+                {
+                    "summary": ch.get("summary", ""),
+                    "estimatedWords": int(ch.get("estimatedWords", 0)),
+                    "subchapters": ch.get("subchapters", []),
+                    "keyTips": ch.get("keyTips", []),
+                },
+                ensure_ascii=False,
+            )
+            ch_title = str(ch.get("title", "")).strip()
+            existing_ch = conn.execute(
+                "SELECT status, title FROM project_chapters WHERE project_id = ? AND chapter_number = ?",
+                (project_id, ch_num),
+            ).fetchone()
+            if existing_ch is not None:
+                next_status = (
+                    "outlined" if str(existing_ch["status"]) == "not_started" else str(existing_ch["status"])
+                )
+                next_title = ch_title or str(existing_ch["title"])
+                conn.execute(
+                    """
+                    UPDATE project_chapters
+                    SET title = ?, outline_json = ?, status = ?, updated_at = ?
+                    WHERE project_id = ? AND chapter_number = ?
+                    """,
+                    (next_title, outline_blob, next_status, now, project_id, ch_num),
+                )
+        conn.commit()
+
+    updated_project = get_project_detail(db_path, user_id, project_id)
+    return OutlineGenerateResponse(
+        project=updated_project,
+        creditsDebited=receipt.credits_debited,
+        creditsRemaining=receipt.balance_after,
+        providerUsed=str(outline_meta_payload["providerUsed"]),
+        ethicsReminder=str(outline_meta_payload["ethicsReminder"]),
+    )
+
+
+def update_chapter_content(
+    db_path: Path,
+    user_id: str,
+    project_id: str,
+    chapter_number: int,
+    payload: ChapterUpdateRequest,
+) -> ChapterUpdateResponse:
+    if chapter_number < 1 or chapter_number > 5:
+        raise StudioValidationError("Nomor bab harus di antara Bab 1 sampai Bab 5.")
+
+    get_project_detail(db_path, user_id, project_id)
+
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM project_chapters WHERE project_id = ? AND chapter_number = ?",
+            (project_id, chapter_number),
+        ).fetchone()
+        if row is None:
+            raise ProjectNotFoundError("Bab tidak ditemukan pada proyek ini.")
+
+        next_title = str(row["title"])
+        if payload.title is not None and payload.title.strip():
+            next_title = payload.title.strip()
+
+        next_html = str(row["content_html"]) if payload.contentHtml is None else payload.contentHtml
+        if payload.contentText is not None:
+            next_text = payload.contentText
+        elif payload.contentHtml is not None:
+            next_text = _strip_html(payload.contentHtml)
+        else:
+            next_text = str(row["content_text"])
+
+        word_count = count_words(next_text if next_text.strip() else _strip_html(next_html))
+
+        next_status = str(row["status"])
+        if payload.status is not None:
+            cleaned_status = payload.status.strip().lower()
+            if cleaned_status not in VALID_CHAPTER_STATUSES:
+                raise StudioValidationError("Status bab tidak dikenal.")
+            next_status = cleaned_status
+        elif word_count > 0 and next_status in {"not_started", "outlined"}:
+            next_status = "drafting"
+
+        now = utc_now_iso()
+        conn.execute(
+            """
+            UPDATE project_chapters
+            SET title = ?, content_html = ?, content_text = ?, word_count = ?, status = ?, updated_at = ?
+            WHERE project_id = ? AND chapter_number = ?
+            """,
+            (next_title, next_html, next_text, word_count, next_status, now, project_id, chapter_number),
+        )
+
+        ch_rows = conn.execute(
+            "SELECT status, word_count FROM project_chapters WHERE project_id = ? ORDER BY chapter_number ASC",
+            (project_id,),
+        ).fetchall()
+        project_words = sum(int(c["word_count"] or 0) for c in ch_rows)
+        progress_pct, _, _ = _compute_progress([str(c["status"]) for c in ch_rows])
+
+        conn.execute(
+            "UPDATE projects SET word_count = ?, updated_at = ? WHERE id = ?",
+            (project_words, now, project_id),
+        )
+        conn.commit()
+
+        updated_row = conn.execute(
+            "SELECT * FROM project_chapters WHERE project_id = ? AND chapter_number = ?",
+            (project_id, chapter_number),
+        ).fetchone()
+
+    return ChapterUpdateResponse(
+        chapter=_row_to_chapter(updated_row),
+        projectWordCount=project_words,
+        progressPercent=progress_pct,
+    )
+
+
+def save_project_reference(
+    db_path: Path,
+    user_id: str,
+    project_id: str,
+    payload: ProjectReferenceCreateRequest,
+) -> ReferenceSaveResponse:
+    get_project_detail(db_path, user_id, project_id)
+
+    doi = normalize_doi(payload.doi)
+    if not doi:
+        raise StudioValidationError("Format kode DOI tidak valid. Pastikan berasal dari jurnal asli.")
+    title = (payload.title or "").strip()
+    if not title:
+        raise StudioValidationError("Judul artikel jurnal wajib diisi.")
+
+    doi_url = (payload.doiUrl or f"https://doi.org/{doi}").strip()
+    now = utc_now_iso()
+
+    with get_connection(db_path) as conn:
+        existing = conn.execute(
+            "SELECT * FROM project_references WHERE project_id = ? AND doi = ?",
+            (project_id, doi),
+        ).fetchone()
+
+        already_saved = existing is not None
+        if not already_saved:
+            ref_id = str(uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO project_references (
+                    id, project_id, doi, doi_url, title, authors_json, year,
+                    journal_name, citation_apa7, citation_ieee, citation_harvard,
+                    in_text_apa7, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ref_id,
+                    project_id,
+                    doi,
+                    doi_url,
+                    title,
+                    json.dumps(payload.authors, ensure_ascii=False),
+                    payload.year,
+                    (payload.journalName or "").strip(),
+                    (payload.citationApa7 or "").strip(),
+                    (payload.citationIeee or "").strip(),
+                    (payload.citationHarvard or "").strip(),
+                    (payload.inTextApa7 or "").strip(),
+                    now,
+                ),
+            )
+            conn.execute(
+                "UPDATE projects SET updated_at = ? WHERE id = ?",
+                (now, project_id),
+            )
+            conn.commit()
+            saved_row = conn.execute(
+                "SELECT * FROM project_references WHERE id = ?",
+                (ref_id,),
+            ).fetchone()
+        else:
+            saved_row = existing
+
+        total_refs = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM project_references WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()[0]
+        )
+
+    return ReferenceSaveResponse(
+        reference=_row_to_reference(saved_row),
+        alreadySaved=already_saved,
+        totalReferences=total_refs,
+    )

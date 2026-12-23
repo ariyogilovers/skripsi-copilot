@@ -17,7 +17,7 @@ from app.services.credit_service import (
 )
 
 
-def test_credit_rules_endpoint_returns_all_five_core_features(api_client: TestClient) -> None:
+def test_credit_rules_endpoint_returns_all_eight_studio_and_core_features(api_client: TestClient) -> None:
     response = api_client.get("/api/credits/rules")
     assert response.status_code == 200
 
@@ -28,6 +28,9 @@ def test_credit_rules_endpoint_returns_all_five_core_features(api_client: TestCl
 
     rules_by_code = {rule["featureCode"]: rule for rule in payload["rules"]}
     expected_features = {
+        "outline_generator",
+        "chapter_copilot",
+        "spreadsheet_analysis",
         "auto_format_docx",
         "journal_doi_search",
         "revision_lab",
@@ -35,6 +38,15 @@ def test_credit_rules_endpoint_returns_all_five_core_features(api_client: TestCl
         "defense_simulation",
     }
     assert set(rules_by_code.keys()) == expected_features
+    assert rules_by_code["outline_generator"]["costCredits"] == 5
+    assert rules_by_code["outline_generator"]["requiresAi"] is True
+    assert rules_by_code["outline_generator"]["maxInputChars"] == 4000
+    assert rules_by_code["chapter_copilot"]["costCredits"] == 6
+    assert rules_by_code["chapter_copilot"]["requiresAi"] is True
+    assert rules_by_code["chapter_copilot"]["maxInputChars"] == 12000
+    assert rules_by_code["spreadsheet_analysis"]["costCredits"] == 8
+    assert rules_by_code["spreadsheet_analysis"]["requiresAi"] is True
+    assert rules_by_code["spreadsheet_analysis"]["maxInputChars"] == 50000
     assert rules_by_code["auto_format_docx"]["costCredits"] == 5
     assert rules_by_code["journal_doi_search"]["costCredits"] == 2
     assert rules_by_code["revision_lab"]["costCredits"] == 8

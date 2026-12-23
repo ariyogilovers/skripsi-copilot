@@ -321,7 +321,7 @@ export default function FormatDocxPage() {
             {brandConfig.brand.name}
           </Link>
           <nav className="nav-links" aria-label="Navigasi aplikasi">
-            <Link href="/">Beranda</Link>
+            <Link href="/studio">Skripsi Studio</Link>
             <Link href="/format" className="nav-active">
               Auto-Format (.docx)
             </Link>

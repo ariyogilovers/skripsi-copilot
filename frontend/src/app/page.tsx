@@ -127,9 +127,10 @@ export default function HomePage() {
             {brand.name}
           </Link>
           <nav className="nav-links" aria-label="Navigasi utama">
-            <a href="#fitur">Fitur</a>
+            <Link href="/studio" className="nav-active">Skripsi Studio</Link>
             <Link href="/format">Auto-Format</Link>
             <Link href="/jurnal">Cari Jurnal</Link>
+            <a href="#fitur">Fitur</a>
             <a href="#harga">Harga</a>
             <a href="#faq">FAQ</a>
           </nav>
@@ -137,8 +138,8 @@ export default function HomePage() {
             <Link href="/jurnal" className="btn btn-secondary">
               Cari Jurnal
             </Link>
-            <Link href="/format" className="btn btn-primary">
-              Coba Gratis
+            <Link href="/studio" className="btn btn-primary">
+              Buka Skripsi Studio
             </Link>
           </div>
         </div>

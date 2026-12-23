@@ -14,6 +14,7 @@ from app.routers.credits import router as credits_router
 from app.routers.formatter import router as formatter_router
 from app.routers.health import router as health_router
 from app.routers.journals import router as journals_router
+from app.routers.studio import router as studio_router
 
 
 @asynccontextmanager
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(credits_router)
     app.include_router(formatter_router)
     app.include_router(journals_router)
+    app.include_router(studio_router)
     return app
 
 

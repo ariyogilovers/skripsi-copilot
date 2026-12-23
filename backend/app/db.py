@@ -1,4 +1,4 @@
-"""Local SQLite database setup aligned 1:1 with supabase/migrations/001_initial_schema.sql."""
+"""Local SQLite database setup aligned 1:1 with supabase/migrations/001..003."""
 
 from __future__ import annotations
 
@@ -18,10 +18,13 @@ EXPECTED_TABLES: Tuple[str, ...] = (
     "credit_wallets",
     "credit_ledger",
     "projects",
+    "project_chapters",
+    "project_references",
     "documents",
     "orders",
     "referrals",
 )
+REQUIRED_TABLES: Tuple[str, ...] = EXPECTED_TABLES
 
 SQLITE_SCHEMA_STATEMENTS: Tuple[str, ...] = (
     """
@@ -86,13 +89,56 @@ SQLITE_SCHEMA_STATEMENTS: Tuple[str, ...] = (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         title TEXT NOT NULL,
+        topic TEXT NOT NULL DEFAULT '',
+        major TEXT NOT NULL DEFAULT '',
+        research_object TEXT NOT NULL DEFAULT '',
         degree_level TEXT NOT NULL DEFAULT 'S1' CHECK (degree_level IN ('D3', 'D4', 'S1', 'S2', 'S3', 'KTI')),
+        campus_code TEXT NOT NULL DEFAULT 'ui',
         campus_profile_id TEXT NULL REFERENCES campus_profiles(id) ON DELETE SET NULL,
         citation_style TEXT NOT NULL DEFAULT 'APA7' CHECK (citation_style IN ('APA7', 'IEEE', 'HARVARD', 'CHICAGO')),
         status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'formatting', 'revising', 'ready_defense', 'completed')),
         word_count INTEGER NOT NULL DEFAULT 0 CHECK (word_count >= 0),
+        outline_meta_json TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS project_chapters (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        chapter_number INTEGER NOT NULL CHECK (chapter_number BETWEEN 1 AND 5),
+        chapter_code TEXT NOT NULL,
+        title TEXT NOT NULL,
+        outline_json TEXT NOT NULL DEFAULT '{}',
+        content_html TEXT NOT NULL DEFAULT '',
+        content_text TEXT NOT NULL DEFAULT '',
+        word_count INTEGER NOT NULL DEFAULT 0 CHECK (word_count >= 0),
+        status TEXT NOT NULL DEFAULT 'not_started' CHECK (
+            status IN ('not_started', 'outlined', 'drafting', 'revised', 'completed')
+        ),
+        ai_notes_json TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, chapter_number)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS project_references (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        doi TEXT NOT NULL,
+        doi_url TEXT NOT NULL,
+        title TEXT NOT NULL,
+        authors_json TEXT NOT NULL DEFAULT '[]',
+        year INTEGER NULL CHECK (year IS NULL OR (year >= 1800 AND year <= 2100)),
+        journal_name TEXT NOT NULL DEFAULT '',
+        citation_apa7 TEXT NOT NULL DEFAULT '',
+        citation_ieee TEXT NOT NULL DEFAULT '',
+        citation_harvard TEXT NOT NULL DEFAULT '',
+        in_text_apa7 TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, doi)
     )
     """,
     """
@@ -143,9 +189,19 @@ SQLITE_SCHEMA_STATEMENTS: Tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_users_plan_code ON users(plan_code)",
     "CREATE INDEX IF NOT EXISTS idx_credit_ledger_user_created ON credit_ledger(user_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_project_chapters_project_num ON project_chapters(project_id, chapter_number)",
+    "CREATE INDEX IF NOT EXISTS idx_project_references_project_created ON project_references(project_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_documents_project_id ON documents(project_id)",
     "CREATE INDEX IF NOT EXISTS idx_orders_user_status ON orders(user_id, status)",
     "CREATE INDEX IF NOT EXISTS idx_referrals_referrer_status ON referrals(referrer_user_id, status)",
+)
+
+PROJECTS_EXTRA_COLUMNS: Tuple[Tuple[str, str], ...] = (
+    ("topic", "TEXT NOT NULL DEFAULT ''"),
+    ("major", "TEXT NOT NULL DEFAULT ''"),
+    ("research_object", "TEXT NOT NULL DEFAULT ''"),
+    ("campus_code", "TEXT NOT NULL DEFAULT 'ui'"),
+    ("outline_meta_json", "TEXT NOT NULL DEFAULT '{}'"),
 )
 
 
@@ -161,10 +217,20 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _ensure_projects_studio_columns(conn: sqlite3.Connection) -> None:
+    """Idempotently add Studio metadata columns when upgrading existing local SQLite DBs."""
+    rows = conn.execute("PRAGMA table_info(projects)").fetchall()
+    existing_cols = {str(row["name"]) for row in rows}
+    for col_name, col_def in PROJECTS_EXTRA_COLUMNS:
+        if col_name not in existing_cols:
+            conn.execute(f"ALTER TABLE projects ADD COLUMN {col_name} {col_def}")
+
+
 def init_db(db_path: Path, campus_profiles_path: Path | None = None) -> List[str]:
     with get_connection(db_path) as conn:
         for statement in SQLITE_SCHEMA_STATEMENTS:
             conn.execute(statement)
+        _ensure_projects_studio_columns(conn)
         conn.commit()
     seed_campus_profiles(db_path, campus_profiles_path=campus_profiles_path)
     return get_ready_tables(db_path)
@@ -213,7 +279,7 @@ def ensure_demo_user(
     initial_credits: int = 20,
     daily_cap: int = 10,
 ) -> Dict[str, object]:
-    """Ensure local demo student account exists for offline /format testing."""
+    """Ensure local demo student account exists for offline Studio/Format/Journal testing."""
     with get_connection(db_path) as conn:
         existing = conn.execute(
             """

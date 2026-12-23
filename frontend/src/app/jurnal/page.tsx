@@ -214,7 +214,7 @@ export default function JournalSearchPage() {
             {brandConfig.brand.name}
           </Link>
           <nav className="nav-links" aria-label="Navigasi aplikasi">
-            <Link href="/">Beranda</Link>
+            <Link href="/studio">Skripsi Studio</Link>
             <Link href="/format">Auto-Format (.docx)</Link>
             <Link href="/jurnal" className="nav-active">
               Cari Jurnal Asli

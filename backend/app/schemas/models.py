@@ -191,6 +191,7 @@ class DemoWalletResponse(BaseModel):
     dailyCap: int
     autoFormatCost: int
     journalSearchCost: int = 2
+    outlineGeneratorCost: int = 5
 
 
 class JournalCitations(BaseModel):
@@ -235,3 +236,168 @@ class JournalSearchResponse(BaseModel):
     ethicsReminder: str
     emptyStateMessage: Optional[str] = None
     results: List[JournalArticle]
+
+
+class ChapterSubchapterOutline(BaseModel):
+    code: str
+    title: str
+    guidance: str
+
+
+class ChapterOutlineData(BaseModel):
+    summary: str = ""
+    estimatedWords: int = 0
+    subchapters: List[ChapterSubchapterOutline] = Field(default_factory=list)
+    keyTips: List[str] = Field(default_factory=list)
+
+
+class MethodologyRecommendation(BaseModel):
+    approach: str = ""
+    design: str = ""
+    dataCollection: str = ""
+    analysisTechnique: str = ""
+    sampleGuidance: str = ""
+
+
+class OutlineMeta(BaseModel):
+    titleOptions: List[str] = Field(default_factory=list)
+    problemStatements: List[str] = Field(default_factory=list)
+    researchObjectives: List[str] = Field(default_factory=list)
+    methodologyRecommendation: Optional[MethodologyRecommendation] = None
+    providerUsed: str = ""
+    ethicsReminder: str = ""
+    generatedAt: Optional[str] = None
+
+
+class ProjectCreateRequest(BaseModel):
+    topic: str
+    major: str
+    degreeLevel: str = Field(default="S1")
+    researchObject: str = Field(default="")
+    campusCode: str = Field(default="ui")
+    citationStyle: str = Field(default="APA7")
+    title: Optional[str] = None
+    userId: Optional[str] = None
+
+
+class ProjectUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    topic: Optional[str] = None
+    major: Optional[str] = None
+    researchObject: Optional[str] = None
+    degreeLevel: Optional[str] = None
+    campusCode: Optional[str] = None
+    citationStyle: Optional[str] = None
+    status: Optional[str] = None
+
+
+class OutlineGenerateRequest(BaseModel):
+    topic: Optional[str] = None
+    major: Optional[str] = None
+    researchObject: Optional[str] = None
+    degreeLevel: Optional[str] = None
+    userId: Optional[str] = None
+
+
+class ChapterUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    contentHtml: Optional[str] = None
+    contentText: Optional[str] = None
+    status: Optional[str] = None
+
+
+class ProjectReferenceCreateRequest(BaseModel):
+    doi: str
+    doiUrl: Optional[str] = None
+    title: str
+    authors: List[str] = Field(default_factory=list)
+    year: Optional[int] = Field(default=None, ge=1800, le=2100)
+    journalName: str = Field(default="")
+    citationApa7: str = Field(default="")
+    citationIeee: str = Field(default="")
+    citationHarvard: str = Field(default="")
+    inTextApa7: str = Field(default="")
+
+
+class ProjectChapterResponse(BaseModel):
+    id: str
+    projectId: str
+    chapterNumber: int
+    chapterCode: str
+    title: str
+    outline: ChapterOutlineData
+    contentHtml: str
+    contentText: str
+    wordCount: int
+    status: str
+    aiNotes: List[dict] = Field(default_factory=list)
+    updatedAt: str
+    createdAt: str
+
+
+class ProjectReferenceResponse(BaseModel):
+    id: str
+    projectId: str
+    doi: str
+    doiUrl: str
+    title: str
+    authors: List[str]
+    year: Optional[int] = None
+    journalName: str
+    citationApa7: str
+    citationIeee: str
+    citationHarvard: str
+    inTextApa7: str
+    createdAt: str
+
+
+class ProjectSummaryResponse(BaseModel):
+    id: str
+    userId: str
+    title: str
+    topic: str
+    major: str
+    researchObject: str
+    degreeLevel: str
+    campusCode: str
+    citationStyle: str
+    status: str
+    wordCount: int
+    progressPercent: int
+    outlinedChapters: int
+    completedChapters: int
+    referenceCount: int
+    hasOutline: bool
+    createdAt: str
+    updatedAt: str
+
+
+class ProjectListResponse(BaseModel):
+    total: int
+    projects: List[ProjectSummaryResponse]
+
+
+class ProjectDetailResponse(ProjectSummaryResponse):
+    outlineMeta: OutlineMeta
+    chapters: List[ProjectChapterResponse]
+    references: List[ProjectReferenceResponse]
+
+
+class OutlineGenerateResponse(BaseModel):
+    project: ProjectDetailResponse
+    creditsDebited: int
+    creditsRemaining: int
+    providerUsed: str
+    ethicsReminder: str
+
+
+class ChapterUpdateResponse(BaseModel):
+    chapter: ProjectChapterResponse
+    projectWordCount: int
+    progressPercent: int
+
+
+class ReferenceSaveResponse(BaseModel):
+    reference: ProjectReferenceResponse
+    alreadySaved: bool
+    totalReferences: int

@@ -86,6 +86,33 @@
   ],
   "creditRules": [
     {
+      "featureCode": "outline_generator",
+      "label": "Generator Judul & Outline Bab I-V",
+      "costCredits": 5,
+      "unit": "per penyusunan judul, rumusan & kerangka Bab I-V",
+      "requiresAi": true,
+      "maxInputChars": 4000,
+      "fupNote": "Menyusun 3 saran judul akademik, rumusan masalah, tujuan, rekomendasi metode, dan kerangka Bab I-V secara terstruktur."
+    },
+    {
+      "featureCode": "chapter_copilot",
+      "label": "Asisten Draf & Saran AI Subbab",
+      "costCredits": 6,
+      "unit": "per sesi bantuan draf & saran subbab",
+      "requiresAi": true,
+      "maxInputChars": 12000,
+      "fupNote": "Batas konteks 12.000 karakter per sesi dengan kontrol penuh Terima/Edit/Tolak di tangan penulis."
+    },
+    {
+      "featureCode": "spreadsheet_analysis",
+      "label": "Olah Data Spreadsheet Bab IV",
+      "costCredits": 8,
+      "unit": "per olah data .xlsx/.csv & saran narasi Bab IV",
+      "requiresAi": true,
+      "maxInputChars": 50000,
+      "fupNote": "Statistik dihitung deterministik dari data asli terlebih dahulu, lalu AI membantu menyusun saran narasi Bab IV tanpa angka rekayasa."
+    },
+    {
       "featureCode": "auto_format_docx",
       "label": "Auto-Format .docx",
       "costCredits": 5,

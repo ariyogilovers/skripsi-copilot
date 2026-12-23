@@ -1,4 +1,4 @@
-"""Tests for local SQLite schema parity and Supabase SQL migration."""
+"""Tests for local SQLite schema parity and Supabase SQL migrations (10 tables)."""
 
 from __future__ import annotations
 
@@ -11,14 +11,16 @@ from app.config import REPO_ROOT
 from app.db import EXPECTED_TABLES, create_user_with_wallet, get_connection, get_ready_tables
 
 
-def test_local_sqlite_initializes_all_eight_expected_tables(temp_db_path: Path) -> None:
+def test_local_sqlite_initializes_all_ten_expected_tables(temp_db_path: Path) -> None:
     ready_tables = get_ready_tables(temp_db_path)
-    assert len(ready_tables) == 8
+    assert len(ready_tables) == 10
     assert set(ready_tables) == {
         "users",
         "credit_wallets",
         "credit_ledger",
         "projects",
+        "project_chapters",
+        "project_references",
         "documents",
         "orders",
         "referrals",
@@ -26,13 +28,15 @@ def test_local_sqlite_initializes_all_eight_expected_tables(temp_db_path: Path) 
     }
 
 
-def test_supabase_migration_sql_defines_all_eight_tables() -> None:
-    migration_file = REPO_ROOT / "supabase" / "migrations" / "001_initial_schema.sql"
-    assert migration_file.exists()
-    sql_text = migration_file.read_text(encoding="utf-8")
+def test_supabase_migrations_sql_define_all_ten_tables() -> None:
+    mig_001 = REPO_ROOT / "supabase" / "migrations" / "001_initial_schema.sql"
+    mig_003 = REPO_ROOT / "supabase" / "migrations" / "003_project_chapters.sql"
+    assert mig_001.exists()
+    assert mig_003.exists()
 
+    combined_sql = mig_001.read_text(encoding="utf-8") + "\n" + mig_003.read_text(encoding="utf-8")
     for table_name in EXPECTED_TABLES:
-        assert f"CREATE TABLE IF NOT EXISTS public.{table_name}" in sql_text
+        assert f"CREATE TABLE IF NOT EXISTS public.{table_name}" in combined_sql
 
 
 def test_sqlite_constraints_block_self_referral_and_negative_balance(temp_db_path: Path) -> None:

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.db import EXPECTED_TABLES
 
 
-def test_health_endpoint_reports_ok_and_eight_tables(api_client: TestClient) -> None:
+def test_health_endpoint_reports_ok_and_ten_tables(api_client: TestClient) -> None:
     response = api_client.get("/api/health")
     assert response.status_code == 200
 
@@ -15,8 +15,8 @@ def test_health_endpoint_reports_ok_and_eight_tables(api_client: TestClient) -> 
     assert payload["status"] == "ok"
     assert payload["storage_mode"] == "sqlite_local"
     assert payload["version"] == "0.1.0"
-    assert payload["tables_ready"] == 8
-    assert payload["expected_tables"] == 8
+    assert payload["tables_ready"] == 10
+    assert payload["expected_tables"] == 10
     assert set(payload["tables"]) == set(EXPECTED_TABLES)
 
 
