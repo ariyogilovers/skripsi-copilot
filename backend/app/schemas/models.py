@@ -122,3 +122,116 @@ class CreditCheckResponse(BaseModel):
     dailyUsed: int
     dailyCap: int
     dailyRemainingIfAllowed: int
+
+
+class MarginConfig(BaseModel):
+    top: float = Field(ge=1.5, le=6.0)
+    left: float = Field(ge=1.5, le=6.0)
+    bottom: float = Field(ge=1.5, le=6.0)
+    right: float = Field(ge=1.5, le=6.0)
+
+
+class PageNumberRule(BaseModel):
+    format: str
+    position: str
+    firstPageChapterPosition: Optional[str] = None
+
+
+class CustomModeDefaults(BaseModel):
+    paperSize: str = "A4"
+    paperWidthCm: float = 21.0
+    paperHeightCm: float = 29.7
+    marginsCm: MarginConfig
+    fontName: str
+    fontSizePt: int = Field(ge=10, le=14)
+    headingSizePt: int = Field(ge=11, le=18)
+    lineSpacing: float = Field(ge=1.0, le=2.5)
+    firstLineIndentCm: float = Field(ge=0.0, le=2.5)
+    frontMatterPageNumber: PageNumberRule
+    bodyPageNumber: PageNumberRule
+
+
+class CustomConstraints(BaseModel):
+    allowedFonts: List[str]
+    marginMinCm: float
+    marginMaxCm: float
+    fontSizeMinPt: int
+    fontSizeMaxPt: int
+    lineSpacingMin: float
+    lineSpacingMax: float
+
+
+class CampusProfile(CustomModeDefaults):
+    code: str
+    campusName: str
+    shortName: str
+    degreeLevel: str = "S1"
+    guidelineNote: str = ""
+
+
+class CampusProfilesConfig(BaseModel):
+    schemaVersion: str
+    customModeDefaults: CustomModeDefaults
+    customConstraints: CustomConstraints
+    campuses: List[CampusProfile]
+
+
+class CampusesResponse(BaseModel):
+    total: int
+    campuses: List[CampusProfile]
+    customModeDefaults: CustomModeDefaults
+    customConstraints: CustomConstraints
+
+
+class DemoWalletResponse(BaseModel):
+    userId: str
+    planCode: str
+    balance: int
+    dailyUsed: int
+    dailyCap: int
+    autoFormatCost: int
+    journalSearchCost: int = 2
+
+
+class JournalCitations(BaseModel):
+    apa7: str
+    apa7InText: str
+    ieee: str
+    ieeeInText: str
+    harvard: str
+    harvardInText: str
+
+
+class JournalArticle(BaseModel):
+    title: str
+    authors: List[str]
+    year: Optional[int] = None
+    journalName: str
+    doi: str
+    doiUrl: str
+    openalexUrl: Optional[str] = None
+    citedByCount: int = 0
+    abstractSnippet: Optional[str] = None
+    source: str
+    citations: JournalCitations
+
+
+class JournalSearchRequest(BaseModel):
+    query: str
+    limit: int = Field(default=5, ge=1, le=10)
+    yearFrom: Optional[int] = Field(default=None, ge=1900, le=2100)
+    style: str = Field(default="apa7")
+    sortBy: str = Field(default="relevance")
+    userId: Optional[str] = None
+
+
+class JournalSearchResponse(BaseModel):
+    query: str
+    style: str
+    yearFrom: Optional[int] = None
+    totalFound: int
+    creditsDebited: int
+    creditsRemaining: Optional[int] = None
+    ethicsReminder: str
+    emptyStateMessage: Optional[str] = None
+    results: List[JournalArticle]

@@ -71,13 +71,13 @@
       "priceIdr": 179000,
       "durationDays": 90,
       "billingLabel": "Rp 179.000 / 90 hari",
-      "creditsQuota": 1100,
+      "creditsQuota": 900,
       "dailyFairUseCap": 100,
-      "maxDocxExports": 180,
+      "maxDocxExports": 150,
       "badge": "Paling Hemat",
       "recommended": false,
       "highlights": [
-        "1.100 kredit aktif 90 hari (FUP 100 kredit/hari)",
+        "900 kredit aktif 90 hari (FUP 100 kredit/hari)",
         "Hemat ~24% dibanding beli bulanan (Rp 59.667/bln)",
         "Kawal naskah dari Proposal Bab 1 sampai Sidang",
         "Cocok untuk S1, Tesis S2, dan KTI Kesehatan"

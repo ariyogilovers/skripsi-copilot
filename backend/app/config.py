@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
-from app.schemas.models import BrandConfig
+from app.schemas.models import BrandConfig, CampusProfilesConfig
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_ROOT.parent
@@ -21,6 +21,7 @@ class Settings:
     storage_mode: str
     sqlite_db_path: Path
     brand_config_path: Path
+    campus_profiles_path: Path
     cors_origins: List[str]
 
 
@@ -42,6 +43,12 @@ def get_settings() -> Settings:
     raw_brand_path = os.getenv("BRAND_CONFIG_PATH", str(REPO_ROOT / "config" / "brand.config.json"))
     brand_config_path = _resolve_path(raw_brand_path, BACKEND_ROOT)
 
+    raw_campus_path = os.getenv(
+        "CAMPUS_PROFILES_PATH",
+        str(REPO_ROOT / "config" / "campus_profiles.json"),
+    )
+    campus_profiles_path = _resolve_path(raw_campus_path, BACKEND_ROOT)
+
     raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
     cors_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
 
@@ -51,6 +58,7 @@ def get_settings() -> Settings:
         storage_mode=storage_mode,
         sqlite_db_path=sqlite_db_path,
         brand_config_path=brand_config_path,
+        campus_profiles_path=campus_profiles_path,
         cors_origins=cors_origins,
     )
 
@@ -61,3 +69,11 @@ def load_brand_config(config_path: Path | None = None) -> BrandConfig:
         raise FileNotFoundError(f"Brand config file not found: {path}")
     raw_data = json.loads(path.read_text(encoding="utf-8"))
     return BrandConfig.model_validate(raw_data)
+
+
+def load_campus_profiles(config_path: Path | None = None) -> CampusProfilesConfig:
+    path = config_path or get_settings().campus_profiles_path
+    if not path.exists():
+        raise FileNotFoundError(f"Campus profiles config file not found: {path}")
+    raw_data = json.loads(path.read_text(encoding="utf-8"))
+    return CampusProfilesConfig.model_validate(raw_data)

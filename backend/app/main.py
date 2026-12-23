@@ -11,14 +11,16 @@ from app.config import get_settings
 from app.db import init_db
 from app.routers.brand import router as brand_router
 from app.routers.credits import router as credits_router
+from app.routers.formatter import router as formatter_router
 from app.routers.health import router as health_router
+from app.routers.journals import router as journals_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     if settings.storage_mode == "sqlite_local":
-        init_db(settings.sqlite_db_path)
+        init_db(settings.sqlite_db_path, campus_profiles_path=settings.campus_profiles_path)
     yield
 
 
@@ -36,10 +38,20 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[
+            "Content-Disposition",
+            "X-Campus-Code",
+            "X-Campus-Name",
+            "X-Credits-Debited",
+            "X-Credits-Remaining",
+            "X-Chapters-Detected",
+        ],
     )
     app.include_router(health_router)
     app.include_router(brand_router)
     app.include_router(credits_router)
+    app.include_router(formatter_router)
+    app.include_router(journals_router)
     return app
 
 

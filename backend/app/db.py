@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
+
+DEMO_USER_ID = "demo-student-local"
+DEMO_USER_EMAIL = "demo@tuntasskripsi.local"
 
 EXPECTED_TABLES: Tuple[str, ...] = (
     "campus_profiles",
@@ -157,12 +161,106 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
-def init_db(db_path: Path) -> List[str]:
+def init_db(db_path: Path, campus_profiles_path: Path | None = None) -> List[str]:
     with get_connection(db_path) as conn:
         for statement in SQLITE_SCHEMA_STATEMENTS:
             conn.execute(statement)
         conn.commit()
+    seed_campus_profiles(db_path, campus_profiles_path=campus_profiles_path)
     return get_ready_tables(db_path)
+
+
+def seed_campus_profiles(db_path: Path, campus_profiles_path: Path | None = None) -> int:
+    """Seed 10 Indonesian campus profiles from config/campus_profiles.json into SQLite."""
+    default_path = Path(__file__).resolve().parent.parent.parent / "config" / "campus_profiles.json"
+    source_path = campus_profiles_path or default_path
+    if not source_path.exists():
+        return 0
+
+    raw = json.loads(source_path.read_text(encoding="utf-8"))
+    campuses = raw.get("campuses", [])
+    now = utc_now_iso()
+    seeded = 0
+
+    with get_connection(db_path) as conn:
+        for campus in campuses:
+            slug = str(campus["code"]).strip().lower()
+            campus_name = str(campus["campusName"]).strip()
+            degree_level = str(campus.get("degreeLevel", "S1")).strip()
+            config_blob = json.dumps(campus, ensure_ascii=False)
+            conn.execute(
+                """
+                INSERT INTO campus_profiles (
+                    id, slug, campus_name, degree_level, config_json, is_verified, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+                ON CONFLICT(slug) DO UPDATE SET
+                    campus_name = excluded.campus_name,
+                    degree_level = excluded.degree_level,
+                    config_json = excluded.config_json,
+                    is_verified = 1,
+                    updated_at = excluded.updated_at
+                """,
+                (str(uuid.uuid4()), slug, campus_name, degree_level, config_blob, now, now),
+            )
+            seeded += 1
+        conn.commit()
+    return seeded
+
+
+def ensure_demo_user(
+    db_path: Path,
+    initial_credits: int = 20,
+    daily_cap: int = 10,
+) -> Dict[str, object]:
+    """Ensure local demo student account exists for offline /format testing."""
+    with get_connection(db_path) as conn:
+        existing = conn.execute(
+            """
+            SELECT u.id AS user_id, u.plan_code, w.balance, w.daily_used, w.daily_cap
+            FROM users u
+            JOIN credit_wallets w ON w.user_id = u.id
+            WHERE u.id = ?
+            """,
+            (DEMO_USER_ID,),
+        ).fetchone()
+        if existing is not None:
+            return dict(existing)
+
+        now = utc_now_iso()
+        wallet_id = "demo-wallet-local"
+        conn.execute(
+            """
+            INSERT INTO users (id, email, full_name, role, plan_code, referral_code, is_active, created_at, updated_at)
+            VALUES (?, ?, 'Mahasiswa Demo Lokal', 'student', 'free', 'REF-DEMO-LOKAL', 1, ?, ?)
+            """,
+            (DEMO_USER_ID, DEMO_USER_EMAIL, now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO credit_wallets (id, user_id, balance, period_quota, daily_used, daily_cap, last_daily_reset_at, total_spent, updated_at)
+            VALUES (?, ?, ?, ?, 0, ?, ?, 0, ?)
+            """,
+            (wallet_id, DEMO_USER_ID, initial_credits, initial_credits, daily_cap, now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO credit_ledger (
+                id, wallet_id, user_id, entry_type, feature_code, amount,
+                balance_after, estimated_api_cost_idr, reference_id, description, created_at
+            )
+            VALUES (?, ?, ?, 'grant', NULL, ?, ?, 0, 'init-demo', 'Alokasi awal akun uji coba lokal', ?)
+            """,
+            (str(uuid.uuid4()), wallet_id, DEMO_USER_ID, initial_credits, initial_credits, now),
+        )
+        conn.commit()
+        return {
+            "user_id": DEMO_USER_ID,
+            "plan_code": "free",
+            "balance": initial_credits,
+            "daily_used": 0,
+            "daily_cap": daily_cap,
+        }
 
 
 def get_ready_tables(db_path: Path) -> List[str]:

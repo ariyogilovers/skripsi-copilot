@@ -38,6 +38,7 @@ def test_brand_config_endpoint_matches_single_source_of_truth(api_client: TestCl
     assert plans_by_code["pro_monthly"]["durationDays"] == 30
     assert plans_by_code["pro_quarterly"]["priceIdr"] == 179000
     assert plans_by_code["pro_quarterly"]["durationDays"] == 90
+    assert plans_by_code["pro_quarterly"]["creditsQuota"] == 900
 
     for plan in payload["pricingPlans"]:
         assert plan["creditsQuota"] > 0

@@ -1,0 +1,345 @@
+{
+  "schemaVersion": "1.0.0",
+  "customModeDefaults": {
+    "paperSize": "A4",
+    "paperWidthCm": 21.0,
+    "paperHeightCm": 29.7,
+    "marginsCm": {
+      "top": 3.0,
+      "left": 4.0,
+      "bottom": 3.0,
+      "right": 3.0
+    },
+    "fontName": "Times New Roman",
+    "fontSizePt": 12,
+    "headingSizePt": 14,
+    "lineSpacing": 1.5,
+    "firstLineIndentCm": 1.25,
+    "frontMatterPageNumber": {
+      "format": "lowerRoman",
+      "position": "bottom_center"
+    },
+    "bodyPageNumber": {
+      "format": "decimal",
+      "position": "top_right",
+      "firstPageChapterPosition": "bottom_center"
+    }
+  },
+  "customConstraints": {
+    "allowedFonts": [
+      "Times New Roman",
+      "Arial",
+      "Calibri",
+      "Cambria",
+      "Garamond"
+    ],
+    "marginMinCm": 1.5,
+    "marginMaxCm": 6.0,
+    "fontSizeMinPt": 10,
+    "fontSizeMaxPt": 14,
+    "lineSpacingMin": 1.0,
+    "lineSpacingMax": 2.5
+  },
+  "campuses": [
+    {
+      "code": "ui",
+      "campusName": "Universitas Indonesia (UI)",
+      "shortName": "UI",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 3.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 1.5,
+      "firstLineIndentCm": 1.25,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Tugas Akhir UI: A4, margin 4-3-3-3 cm, Times New Roman 12 pt, spasi 1,5, Romawi kecil di bagian awal dan angka Arab mulai Bab I."
+    },
+    {
+      "code": "ugm",
+      "campusName": "Universitas Gadjah Mada (UGM)",
+      "shortName": "UGM",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 4.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 2.0,
+      "firstLineIndentCm": 1.25,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Skripsi UGM: A4, margin 4-4-3-3 cm (kiri-atas-kanan-bawah), Times New Roman 12 pt, spasi ganda (2,0), halaman awal Romawi bawah tengah dan isi Arab kanan atas."
+    },
+    {
+      "code": "itb",
+      "campusName": "Institut Teknologi Bandung (ITB)",
+      "shortName": "ITB",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 3.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 1.5,
+      "firstLineIndentCm": 1.0,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Tugas Akhir ITB (mode A4 umum): margin kiri 4 cm, atas-kanan-bawah 3 cm, Times New Roman 12 pt, spasi 1,5, penomoran Romawi awal dan Arab mulai Bab I."
+    },
+    {
+      "code": "ipb",
+      "campusName": "IPB University (IPB)",
+      "shortName": "IPB",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 3.0,
+        "left": 3.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 1.5,
+      "firstLineIndentCm": 1.0,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "bottom_center",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Karya Ilmiah IPB (PPKI): A4, margin seragam 3 cm, Times New Roman 12 pt, spasi 1,5, penomoran halaman Romawi di awal dan Arab mulai Pendahuluan."
+    },
+    {
+      "code": "unair",
+      "campusName": "Universitas Airlangga (UNAIR)",
+      "shortName": "UNAIR",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 4.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 2.0,
+      "firstLineIndentCm": 1.25,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Skripsi UNAIR: A4, margin 4-4-3-3 cm, Times New Roman 12 pt, spasi 2,0, nomor halaman Romawi bawah tengah dan Arab kanan atas."
+    },
+    {
+      "code": "undip",
+      "campusName": "Universitas Diponegoro (UNDIP)",
+      "shortName": "UNDIP",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 4.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 1.5,
+      "firstLineIndentCm": 1.25,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Tugas Akhir UNDIP: A4, margin 4-4-3-3 cm, Times New Roman 12 pt, spasi 1,5, penomoran Romawi awal dan Arab mulai Bab I."
+    },
+    {
+      "code": "ub",
+      "campusName": "Universitas Brawijaya (UB)",
+      "shortName": "UB",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 3.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 1.5,
+      "firstLineIndentCm": 1.25,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Skripsi UB: A4, margin 4-3-3-3 cm, Times New Roman 12 pt, spasi 1,5, nomor halaman Romawi di bagian awal dan angka Arab mulai Bab I."
+    },
+    {
+      "code": "unpad",
+      "campusName": "Universitas Padjadjaran (UNPAD)",
+      "shortName": "UNPAD",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 4.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 2.0,
+      "firstLineIndentCm": 1.25,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Skripsi UNPAD: A4, margin 4-4-3-3 cm, Times New Roman 12 pt, spasi 2,0, nomor halaman Romawi bawah tengah dan Arab kanan atas."
+    },
+    {
+      "code": "its",
+      "campusName": "Institut Teknologi Sepuluh Nopember (ITS)",
+      "shortName": "ITS",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 3.0,
+        "left": 3.5,
+        "bottom": 3.0,
+        "right": 2.5
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 1.5,
+      "firstLineIndentCm": 1.0,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "bottom_center",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Tugas Akhir ITS: A4, margin kiri 3,5 cm, kanan 2,5 cm, atas-bawah 3 cm, Times New Roman 12 pt, spasi 1,5, penomoran Romawi awal dan Arab mulai Bab I."
+    },
+    {
+      "code": "ut",
+      "campusName": "Universitas Terbuka (UT)",
+      "shortName": "UT",
+      "degreeLevel": "S1",
+      "paperSize": "A4",
+      "paperWidthCm": 21.0,
+      "paperHeightCm": 29.7,
+      "marginsCm": {
+        "top": 3.0,
+        "left": 4.0,
+        "bottom": 3.0,
+        "right": 3.0
+      },
+      "fontName": "Times New Roman",
+      "fontSizePt": 12,
+      "headingSizePt": 14,
+      "lineSpacing": 1.5,
+      "firstLineIndentCm": 1.25,
+      "frontMatterPageNumber": {
+        "format": "lowerRoman",
+        "position": "bottom_center"
+      },
+      "bodyPageNumber": {
+        "format": "decimal",
+        "position": "top_right",
+        "firstPageChapterPosition": "bottom_center"
+      },
+      "guidelineNote": "Pedoman Karya Ilmiah (Karil) & TAP Universitas Terbuka: A4, margin 4-3-3-3 cm, Times New Roman 12 pt, spasi 1,5, Romawi kecil di halaman awal dan Arab mulai Bab I."
+    }
+  ]
+}
