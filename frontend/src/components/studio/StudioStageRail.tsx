@@ -35,16 +35,16 @@ export const STUDIO_STAGES: StageDefinition[] = [
   {
     stageNumber: 4,
     stageKey: "draf_bab",
-    shortLabel: "4. Draf",
-    title: "Susun & Tinjau Draf Bab I–V",
-    description: "Editor Word, navigasi Bab I–V & panel tinjau draf",
+    shortLabel: "4. Naskah",
+    title: "Susun & Tinjau Draf Utuh",
+    description: "Cover, Kata Pengantar, Daftar Isi, Bab I–V (Penutup) & Daftar Pustaka",
   },
   {
     stageNumber: 5,
     stageKey: "review_cetak",
     shortLabel: "5. Cetak",
     title: "Cek Mutu & Cetak Final",
-    description: "Pemeriksa kelengkapan gratis & unduh Word rapi kampus",
+    description: "Cek kelengkapan 9 bagian naskah gratis & unduh Word rapi kampus",
   },
 ];
 

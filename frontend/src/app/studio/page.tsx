@@ -4,7 +4,11 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { brandConfig, getCreditRule } from "@/config/brand.config";
-import { campusProfilesConfig, CampusProfile } from "@/config/campus.config";
+import {
+  campusProfilesConfig,
+  CampusProfile,
+  formatCampusDropdownLabel,
+} from "@/config/campus.config";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://127.0.0.1:8010";
@@ -66,11 +70,11 @@ const QUICK_IDEAS = [
 ];
 
 const FIVE_STAGE_OVERVIEW = [
-  { num: 1, title: "Judul & Kerangka", note: "3 opsi judul & peta Bab I–V" },
+  { num: 1, title: "Judul & Kerangka", note: "3 opsi judul & peta 9 bagian" },
   { num: 2, title: "Bank Pustaka", note: "Jurnal ilmiah resmi & sitasi" },
   { num: 3, title: "Data Bab IV", note: "Olah Excel/CSV akurat" },
-  { num: 4, title: "Draf Bab I–V", note: "Editor Word & tinjau draf" },
-  { num: 5, title: "Cek Mutu & Cetak", note: "Skor kesiapan & Word rapi" },
+  { num: 4, title: "Naskah 9 Bagian", note: "Cover, Kata Pengantar, Bab I–V & Pustaka" },
+  { num: 5, title: "Cek Mutu & Cetak", note: "Skor kesiapan & Word utuh rapi" },
 ];
 
 function extractErrorMessage(data: unknown, fallback: string): string {
@@ -292,9 +296,9 @@ export default function SkripsiStudioPage() {
             </h1>
             <p className="studio-hub-sub">
               Bukan editor kosong yang bikin buntu. Setiap proyek dipandu lewat{" "}
-              <strong>5 tahap terstruktur</strong>: mulai dari penetapan judul &amp; kerangka,
-              pengumpulan jurnal ilmiah asli, olah data Bab IV, penulisan berbantu panel tinjau
-              draf, hingga pemeriksa mutu gratis sebelum cetak Word rapi.
+              <strong>5 tahap terstruktur</strong> untuk merampungkan{" "}
+              <strong>9 bagian naskah utuh</strong> (Cover, Kata Pengantar, Daftar Isi, Bab I–IV,
+              Bab V Penutup, hingga Daftar Pustaka) siap cetak sesuai pedoman kampus Anda.
             </p>
           </div>
 
@@ -508,7 +512,7 @@ export default function SkripsiStudioPage() {
                     >
                       {campuses.map((c) => (
                         <option key={c.code} value={c.code}>
-                          {c.campusName} ({c.shortName})
+                          {formatCampusDropdownLabel(c)}
                         </option>
                       ))}
                     </select>

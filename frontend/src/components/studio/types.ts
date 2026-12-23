@@ -60,6 +60,18 @@ export interface OutlineMeta {
   generatedAt: string | null;
 }
 
+export interface FrontMatterData {
+  authorName: string;
+  studentId: string;
+  faculty: string;
+  university: string;
+  city: string;
+  year: string;
+  advisor1: string;
+  advisor2: string;
+  kataPengantarHtml: string;
+}
+
 export interface ProjectDetail {
   id: string;
   userId: string;
@@ -80,6 +92,7 @@ export interface ProjectDetail {
   createdAt: string;
   updatedAt: string;
   outlineMeta: OutlineMeta;
+  frontMatter?: FrontMatterData;
   chapters: ProjectChapter[];
   references: ProjectReference[];
 }
@@ -223,6 +236,9 @@ export interface ProjectValidationResult {
   credits_debited: number;
   stages: StageValidationItem[];
   checks: ValidationCheckItem[];
+  front_matter_check?: ValidationCheckItem | null;
+  front_matter_ready?: boolean;
+  front_matter_missing_fields?: string[];
   gap_markers: GapMarkerItem[];
   chapter_stats: ChapterWordStat[];
   unmatched_citations: string[];

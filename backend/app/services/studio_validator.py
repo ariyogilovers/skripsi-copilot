@@ -173,6 +173,86 @@ def _readiness_label_for_score(score: int) -> str:
     return "Belum Siap"
 
 
+def _format_campus_display_name(campus_name: str, short_name: str) -> str:
+    name = (campus_name or "").strip()
+    short = (short_name or "").strip()
+    if not short:
+        return name
+    if f"({short.lower()})" in name.lower():
+        return name
+    return f"{name} ({short})"
+
+
+PLACEHOLDER_BRACKET_RE = re.compile(r"\[[^\]]{2,80}\]")
+
+
+def _validate_front_matter(
+    project: ProjectDetailResponse,
+) -> Tuple[ValidationCheckItem, bool, List[str]]:
+    """Check whether Cover (authorName, studentId) & Kata Pengantar are filled without placeholders."""
+    fm = project.frontMatter
+    author_val = (fm.authorName or "").strip()
+    student_id_val = (fm.studentId or "").strip()
+    kp_plain = _strip_html(fm.kataPengantarHtml or "")
+    kp_words = len(re.findall(r"[A-Za-z0-9\u00C0-\u024F]+", kp_plain))
+
+    has_author = bool(author_val) and not bool(PLACEHOLDER_BRACKET_RE.search(author_val))
+    has_student_id = bool(student_id_val) and not bool(PLACEHOLDER_BRACKET_RE.search(student_id_val))
+    has_kp_text = kp_words >= 15
+    has_kp_placeholder = bool(PLACEHOLDER_BRACKET_RE.search(kp_plain))
+
+    missing_fields: List[str] = []
+    if not has_author:
+        missing_fields.append("Nama Penulis (Cover)")
+    if not has_student_id:
+        missing_fields.append("NIM/NPM (Cover)")
+    if not has_kp_text:
+        missing_fields.append("Isi Kata Pengantar")
+    elif has_kp_placeholder:
+        missing_fields.append("Tanda placeholder [..] di Kata Pengantar")
+
+    if not missing_fields:
+        check = ValidationCheckItem(
+            code="front_matter",
+            title="Kelengkapan Cover (Sampul) & Kata Pengantar",
+            status="pass",
+            statusLabel="Lengkap",
+            message=(
+                f"Halaman Cover atas nama {author_val} (NIM {student_id_val}) dan Kata Pengantar "
+                f"({kp_words} kata) sudah terisi rapi siap cetak."
+            ),
+            actionHint="Anda tetap bisa meninjau ulang Cover, Kata Pengantar, atau Daftar Isi di Tahap 4.",
+            targetStage=4,
+        )
+        return check, True, []
+
+    if not has_author and not has_student_id:
+        check = ValidationCheckItem(
+            code="front_matter",
+            title="Kelengkapan Cover (Sampul) & Kata Pengantar",
+            status="missing",
+            statusLabel="Belum Lengkap",
+            message=(
+                "Nama Penulis dan NIM/NPM pada halaman Cover (Sampul) belum diisi (masih kosong/placeholder). "
+                "Lengkapi agar halaman sampul dan tanda tangan Kata Pengantar pada file Word tidak kosong."
+            ),
+            actionHint="Buka Tahap 4 lalu pilih bagian Cover (Sampul) dan Kata Pengantar untuk melengkapinya (gratis).",
+            targetStage=4,
+        )
+        return check, False, missing_fields
+
+    check = ValidationCheckItem(
+        code="front_matter",
+        title="Kelengkapan Cover (Sampul) & Kata Pengantar",
+        status="warn",
+        statusLabel="Perlu Dicek",
+        message="Bagian awal yang masih perlu dilengkapi sebelum cetak: " + ", ".join(missing_fields) + ".",
+        actionHint="Buka Tahap 4 lalu pilih bagian Cover (Sampul) atau Kata Pengantar untuk menyempurnakannya (gratis).",
+        targetStage=4,
+    )
+    return check, False, missing_fields
+
+
 def validate_studio_project(
     db_path: Path,
     campus_config: CampusProfilesConfig,
@@ -450,6 +530,7 @@ def validate_studio_project(
     )
     if campus_match and project.citationStyle in {"APA7", "IEEE", "HARVARD", "CHICAGO"}:
         score += 10
+        campus_display = _format_campus_display_name(campus_match.campusName, campus_match.shortName)
         checks.append(
             ValidationCheckItem(
                 code="export_readiness",
@@ -457,8 +538,8 @@ def validate_studio_project(
                 status="pass",
                 statusLabel="Lengkap",
                 message=(
-                    f"Siap dirakit mengikuti pedoman {campus_match.campusName} ({campus_match.shortName}) "
-                    f"dengan gaya daftar pustaka {project.citationStyle}."
+                    f"Siap dirakit mengikuti pedoman {campus_display} "
+                    f"dengan gaya daftar pustaka {project.citationStyle} (Cover, Kata Pengantar, Daftar Isi, Bab I–V Penutup, & Daftar Pustaka)."
                 ),
                 actionHint="Klik tombol Unduh Word Rapi Kampus (.docx) di Tahap 5 bila Anda sudah siap mencetak.",
                 targetStage=5,
@@ -610,6 +691,8 @@ def validate_studio_project(
             "Ikuti tombol pintas per tahap di bawah untuk melengkapi kerangka, jurnal asli, atau isi bab yang masih kosong."
         )
 
+    front_matter_check, front_matter_ready, front_matter_missing = _validate_front_matter(project)
+
     return ProjectValidationResponse(
         project_id=project.id,
         readiness_score=score,
@@ -617,6 +700,9 @@ def validate_studio_project(
         credits_debited=0,
         stages=stages,
         checks=checks,
+        front_matter_check=front_matter_check,
+        front_matter_ready=front_matter_ready,
+        front_matter_missing_fields=front_matter_missing,
         gap_markers=gap_markers,
         chapter_stats=chapter_stats,
         unmatched_citations=unmatched_citations,

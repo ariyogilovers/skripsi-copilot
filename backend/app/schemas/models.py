@@ -283,6 +283,30 @@ class ProjectCreateRequest(BaseModel):
     userId: Optional[str] = None
 
 
+class FrontMatterData(BaseModel):
+    authorName: str = ""
+    studentId: str = ""
+    faculty: str = ""
+    university: str = ""
+    city: str = ""
+    year: str = ""
+    advisor1: str = ""
+    advisor2: str = ""
+    kataPengantarHtml: str = ""
+
+
+class FrontMatterUpdate(BaseModel):
+    authorName: Optional[str] = None
+    studentId: Optional[str] = None
+    faculty: Optional[str] = None
+    university: Optional[str] = None
+    city: Optional[str] = None
+    year: Optional[str] = None
+    advisor1: Optional[str] = None
+    advisor2: Optional[str] = None
+    kataPengantarHtml: Optional[str] = None
+
+
 class ProjectUpdateRequest(BaseModel):
     title: Optional[str] = None
     topic: Optional[str] = None
@@ -292,6 +316,7 @@ class ProjectUpdateRequest(BaseModel):
     campusCode: Optional[str] = None
     citationStyle: Optional[str] = None
     status: Optional[str] = None
+    frontMatter: Optional[FrontMatterUpdate] = None
 
 
 class OutlineGenerateRequest(BaseModel):
@@ -382,6 +407,7 @@ class ProjectListResponse(BaseModel):
 
 class ProjectDetailResponse(ProjectSummaryResponse):
     outlineMeta: OutlineMeta
+    frontMatter: FrontMatterData = Field(default_factory=FrontMatterData)
     chapters: List[ProjectChapterResponse]
     references: List[ProjectReferenceResponse]
 
@@ -560,6 +586,9 @@ class ProjectValidationResponse(BaseModel):
     credits_debited: int = 0
     stages: List[StageValidationItem]
     checks: List[ValidationCheckItem]
+    front_matter_check: Optional[ValidationCheckItem] = None
+    front_matter_ready: bool = False
+    front_matter_missing_fields: List[str] = Field(default_factory=list)
     gap_markers: List[GapMarkerItem]
     chapter_stats: List[ChapterWordStat]
     unmatched_citations: List[str] = Field(default_factory=list)

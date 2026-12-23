@@ -4,13 +4,25 @@ import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useSta
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { getCreditRule } from "@/config/brand.config";
-import { campusProfilesConfig, CampusProfile } from "@/config/campus.config";
+import {
+  campusProfilesConfig,
+  CampusProfile,
+  formatCampusDropdownLabel,
+} from "@/config/campus.config";
 import WordRichEditor, { WordRichEditorHandle } from "@/components/studio/WordRichEditor";
 import StudioAiPanel from "@/components/studio/StudioAiPanel";
 import SpreadsheetPanel from "@/components/studio/SpreadsheetPanel";
 import StudioStageRail, { STUDIO_STAGES } from "@/components/studio/StudioStageRail";
 import {
+  CoverSectionPanel,
+  DaftarIsiSectionPanel,
+  DaftarPustakaSectionPanel,
+  KataPengantarSectionPanel,
+  Stage4SectionKey,
+} from "@/components/studio/StudioDocumentParts";
+import {
   extractFriendlyError,
+  FrontMatterData,
   JournalArticle,
   ProjectDetail,
   ProjectValidationResult,
@@ -29,9 +41,9 @@ const CHAPTER_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 
 const STAGE_GUIDANCE_TEXT: Record<number, { title: string; subtitle: string; microTip: string }> = {
   1: {
-    title: "Tahap 1: Judul, Rumusan Masalah & Peta Bab I–V",
+    title: "Tahap 1: Judul, Rumusan Masalah & Peta Naskah Utuh",
     subtitle:
-      "Pastikan topik, pilihan judul akademik, pedoman kampus, dan kerangka Bab I sampai Bab V sudah selaras sebelum mulai menulis.",
+      "Pastikan topik, pilihan judul akademik, pedoman kampus, dan kerangka Bab I sampai Bab V (Penutup) sudah selaras sebelum melengkapi 9 bagian naskah.",
     microTip:
       "Belum punya judul sempurna? Pilih salah satu dari 3 saran judul atau sunting langsung untuk didiskusikan ke dosen pembimbing.",
   },
@@ -40,7 +52,7 @@ const STAGE_GUIDANCE_TEXT: Record<number, { title: string; subtitle: string; mic
     subtitle:
       "Cari artikel ilmiah nyata dan kunci ke Bank Pustaka proyek. Anda juga bisa mengimpor file Word lama (.docx) secara gratis (0 kredit).",
     microTip:
-      "Kumpulkan minimal 3 jurnal ilmiah asli terlebih dahulu agar kutipan di naskah Anda terverifikasi dan bisa dicek langsung oleh dosen.",
+      "Kumpulkan minimal 3 jurnal ilmiah asli terlebih dahulu agar kutipan di naskah Anda terverifikasi dan otomatis tersusun di lembar Daftar Pustaka.",
   },
   3: {
     title: "Tahap 3: Data & Analisis Statistik Bab IV",
@@ -50,19 +62,27 @@ const STAGE_GUIDANCE_TEXT: Record<number, { title: string; subtitle: string; mic
       "Belum punya data lapangan atau penelitian kualitatif? Anda bebas melompat ke Tahap 4 dulu dan kembali lagi kapan saja.",
   },
   4: {
-    title: "Tahap 4: Susun & Tinjau Draf Bab I–V",
+    title: "Tahap 4: Susun & Tinjau Naskah Utuh (9 Bagian)",
     subtitle:
-      "Tulis dan sunting isi tiap bab di editor bergaya Word. Gunakan panel kanan untuk menyiapkan bahan draf atau revisi yang selalu Anda tinjau sebelum masuk ke naskah.",
+      "Lengkapi seluruh bagian skripsi di satu tempat: Cover (Sampul), Kata Pengantar, Daftar Isi, Bab I–IV, Bab V Penutup (Kesimpulan & Saran), hingga Daftar Pustaka.",
     microTip:
-      "Setiap saran AI tampil di Panel Tinjau Bahan terlebih dahulu: cek sumber & celah data, lalu pilih Gunakan ke Naskah, Minta Revisi, atau Abaikan.",
+      "Mulai dari melengkapi Cover & Kata Pengantar (gratis), lalu tulis tiap bab dengan dukungan Panel Tinjau Bahan di sebelah kanan.",
   },
   5: {
-    title: "Tahap 5: Cek Mutu Gratis & Cetak Word Rapi Kampus",
+    title: "Tahap 5: Cek Mutu Gratis & Cetak Word Utuh Rapi Kampus",
     subtitle:
-      "Periksa skor kesiapan naskah, kelengkapan Bab I–V, daftar pustaka, serta penanda celah jujur (0 kredit) sebelum merakit file Word final.",
+      "Periksa skor kesiapan 9 bagian naskah (Cover, Kata Pengantar, Daftar Isi, Bab I–V Penutup, & Daftar Pustaka) secara gratis (0 kredit) sebelum merakit file Word final.",
     microTip:
-      "Sebaiknya lengkapi seluruh penanda celah [PERLU_DATA_LAPANGAN] dan [PERLU_SITASI] sebelum mengunduh file Word final untuk bimbingan atau sidang.",
+      "Pastikan Nama Penulis, NIM pada Cover, Kata Pengantar, serta seluruh penanda celah [PERLU_DATA_LAPANGAN] dan [PERLU_SITASI] sudah lengkap sebelum cetak final.",
   },
+};
+
+const CHAPTER_SHORT_NAV_TITLE: Record<number, string> = {
+  1: "Pendahuluan",
+  2: "Tinjauan Pustaka",
+  3: "Metode",
+  4: "Hasil & Pembahasan",
+  5: "Penutup",
 };
 
 export default function StudioWorkspacePage() {
@@ -82,10 +102,12 @@ export default function StudioWorkspacePage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // 5-Stage NPP Active Stage (1..5) & Active Chapter (1..5)
+  // 5-Stage NPP Active Stage (1..5), 9-Part Stage 4 Section & Active Chapter (1..5)
   const [activeStage, setActiveStage] = useState<number>(1);
+  const [activeSection, setActiveSection] = useState<Stage4SectionKey>("bab_1");
   const [activeChapterNum, setActiveChapterNum] = useState<number>(1);
   const [showOutlineGuide, setShowOutlineGuide] = useState<boolean>(false);
+  const [isSavingFrontMatter, setIsSavingFrontMatter] = useState<boolean>(false);
 
   // Inline title editing
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -322,10 +344,83 @@ export default function StudioWorkspacePage() {
   }, []);
 
   async function flushPendingEdits() {
-    if (pendingContentRef.current && activeStage === 4 && activeChapter) {
+    if (
+      pendingContentRef.current &&
+      activeStage === 4 &&
+      activeSection.startsWith("bab_") &&
+      activeChapter
+    ) {
       const snapshot = pendingContentRef.current;
       pendingContentRef.current = null;
       await saveChapterNow(activeChapter.chapterNumber, snapshot.html, snapshot.text);
+    }
+  }
+
+  async function selectStage4Section(section: Stage4SectionKey) {
+    await flushPendingEdits();
+    setActiveSection(section);
+    if (section.startsWith("bab_")) {
+      const num = Number(section.replace("bab_", ""));
+      if (num >= 1 && num <= 5) {
+        setActiveChapterNum(num);
+      }
+    }
+  }
+
+  async function handleSaveCover(payload: {
+    major: string;
+    frontMatter: Omit<FrontMatterData, "kataPengantarHtml">;
+  }) {
+    if (!project) return;
+    setIsSavingFrontMatter(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          major: payload.major || project.major,
+          frontMatter: payload.frontMatter,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("error", extractFriendlyError(data, "Data Halaman Sampul (Cover) belum berhasil disimpan."));
+        return;
+      }
+      setProject(data);
+      setEditMajor(data.major || "");
+      await runValidation(true);
+      showToast("success", "Data Cover (Halaman Sampul) berhasil disimpan (0 kredit) dan siap dicetak ke Word!");
+    } catch {
+      showToast("error", "Gagal menyimpan data Halaman Sampul (Cover).");
+    } finally {
+      setIsSavingFrontMatter(false);
+    }
+  }
+
+  async function handleSaveKataPengantar(nextHtml: string) {
+    if (!project) return;
+    setIsSavingFrontMatter(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          frontMatter: { kataPengantarHtml: nextHtml },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("error", extractFriendlyError(data, "Kata Pengantar belum berhasil disimpan."));
+        return;
+      }
+      setProject(data);
+      await runValidation(true);
+      showToast("success", "Kata Pengantar berhasil disimpan (0 kredit) dan akan otomatis masuk ke file Word!");
+    } catch {
+      showToast("error", "Gagal menyimpan Kata Pengantar.");
+    } finally {
+      setIsSavingFrontMatter(false);
     }
   }
 
@@ -614,6 +709,7 @@ export default function StudioWorkspacePage() {
       await runValidation(true);
       if (jumpToEditor) {
         setActiveChapterNum(targetChapterNum);
+        setActiveSection(`bab_${targetChapterNum}` as Stage4SectionKey);
         setActiveStage(4);
       }
       showToast(
@@ -643,6 +739,7 @@ export default function StudioWorkspacePage() {
 
     await saveChapterNow(4, nextHtml, nextText);
     setActiveChapterNum(4);
+    setActiveSection("bab_4");
     setActiveStage(4);
     showToast(
       "success",
@@ -694,7 +791,7 @@ export default function StudioWorkspacePage() {
       await runValidation(true);
       showToast(
         "success",
-        `Word utuh Bab I–V + Daftar Pustaka (${filename}) berhasil diunduh sesuai format ${campusLabel}!`
+        `Word utuh 9 bagian (Cover, Kata Pengantar, Daftar Isi, Bab I–V Penutup, & Daftar Pustaka) — ${filename} — berhasil diunduh sesuai format ${campusLabel}!`
       );
     } catch {
       showToast(
@@ -925,7 +1022,7 @@ export default function StudioWorkspacePage() {
                       >
                         {campuses.map((c) => (
                           <option key={c.code} value={c.code}>
-                            {c.campusName} ({c.shortName})
+                            {formatCampusDropdownLabel(c)}
                           </option>
                         ))}
                       </select>
@@ -1058,6 +1155,7 @@ export default function StudioWorkspacePage() {
                               className="link-btn"
                               onClick={() => {
                                 setActiveChapterNum(ch.chapterNumber);
+                                setActiveSection(`bab_${ch.chapterNumber}` as Stage4SectionKey);
                                 handleStageChange(4);
                               }}
                             >
@@ -1339,43 +1437,171 @@ export default function StudioWorkspacePage() {
           )}
 
           {/* ========================================================= */}
-          {/* TAHAP 4: SUSUN & TINJAU DRAF BAB I-V                      */}
+          {/* TAHAP 4: SUSUN & TINJAU NASKAH UTUH (9 BAGIAN)            */}
           {/* ========================================================= */}
           {activeStage === 4 && (
             <div className="npp-stage-stack">
-              {/* Strip Navigasi Cepat Bab I-V */}
-              <div className="npp-chapter-switcher" role="tablist" aria-label="Pilih Bab Skripsi">
-                {project.chapters.map((ch) => {
-                  const isSelected = activeChapter.chapterNumber === ch.chapterNumber;
-                  const badge = CHAPTER_STATUS_BADGE[ch.status] || CHAPTER_STATUS_BADGE.not_started;
-                  return (
+              {/* Navigasi Struktur Naskah Utuh (9 Bagian: Bagian Awal, Bagian Isi Bab I-V Penutup, Bagian Akhir) */}
+              <div className="npp-doc-nav-shell" role="tablist" aria-label="Navigasi 9 Bagian Naskah Skripsi Utuh">
+                {/* Kelompok 1: Bagian Awal */}
+                <div className="npp-doc-nav-group">
+                  <div className="npp-doc-nav-group-label">Bagian Awal</div>
+                  <div className="npp-doc-nav-row">
                     <button
-                      key={ch.id}
                       type="button"
                       role="tab"
-                      aria-selected={isSelected}
-                      className={`npp-chap-pill ${isSelected ? "npp-chap-pill-active" : ""}`}
-                      onClick={async () => {
-                        await flushPendingEdits();
-                        setActiveChapterNum(ch.chapterNumber);
-                      }}
+                      aria-selected={activeSection === "cover"}
+                      className={`npp-doc-pill ${activeSection === "cover" ? "npp-doc-pill-active" : ""}`}
+                      onClick={() => selectStage4Section("cover")}
                     >
-                      <strong>{ch.chapterCode}</strong>
-                      <span className="npp-chap-words">{ch.wordCount} kata</span>
-                      <span className={`status-pill ${badge.cls}`}>{badge.label}</span>
+                      <strong>Cover (Sampul)</strong>
+                      <span
+                        className={`status-pill ${
+                          project.frontMatter?.authorName?.trim() && project.frontMatter?.studentId?.trim()
+                            ? "status-done"
+                            : "status-idle"
+                        }`}
+                      >
+                        {project.frontMatter?.authorName?.trim() && project.frontMatter?.studentId?.trim()
+                          ? "Lengkap"
+                          : "Isi data"}
+                      </span>
                     </button>
-                  );
-                })}
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSection === "kata_pengantar"}
+                      className={`npp-doc-pill ${activeSection === "kata_pengantar" ? "npp-doc-pill-active" : ""}`}
+                      onClick={() => selectStage4Section("kata_pengantar")}
+                    >
+                      <strong>Kata Pengantar</strong>
+                      <span className="status-pill status-outline">Hal. i</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSection === "daftar_isi"}
+                      className={`npp-doc-pill ${activeSection === "daftar_isi" ? "npp-doc-pill-active" : ""}`}
+                      onClick={() => selectStage4Section("daftar_isi")}
+                    >
+                      <strong>Daftar Isi</strong>
+                      <span className="status-pill status-outline">Otomatis</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Kelompok 2: Bagian Isi (BAB I - BAB V Penutup) */}
+                <div className="npp-doc-nav-group npp-doc-nav-group-body">
+                  <div className="npp-doc-nav-group-label">Bagian Isi (Bab I–V)</div>
+                  <div className="npp-doc-nav-row npp-doc-nav-chapters">
+                    {project.chapters.map((ch) => {
+                      const secKey = `bab_${ch.chapterNumber}` as Stage4SectionKey;
+                      const isSelected = activeSection === secKey;
+                      const badge = CHAPTER_STATUS_BADGE[ch.status] || CHAPTER_STATUS_BADGE.not_started;
+                      const shortTitle = CHAPTER_SHORT_NAV_TITLE[ch.chapterNumber] || ch.title;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          className={`npp-doc-pill ${isSelected ? "npp-doc-pill-active" : ""}`}
+                          onClick={() => selectStage4Section(secKey)}
+                        >
+                          <strong>
+                            {ch.chapterCode} &middot; {shortTitle}
+                          </strong>
+                          <span className="npp-chap-words">
+                            {ch.wordCount} kata &bull;{" "}
+                            <span className={`status-pill ${badge.cls}`}>{badge.label}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Kelompok 3: Bagian Akhir */}
+                <div className="npp-doc-nav-group">
+                  <div className="npp-doc-nav-group-label">Bagian Akhir</div>
+                  <div className="npp-doc-nav-row">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSection === "daftar_pustaka"}
+                      className={`npp-doc-pill ${activeSection === "daftar_pustaka" ? "npp-doc-pill-active" : ""}`}
+                      onClick={() => selectStage4Section("daftar_pustaka")}
+                    >
+                      <strong>Daftar Pustaka</strong>
+                      <span
+                        className={`status-pill ${
+                          project.references.length >= 3
+                            ? "status-done"
+                            : project.references.length > 0
+                            ? "status-progress"
+                            : "status-idle"
+                        }`}
+                      >
+                        {project.references.length} jurnal
+                      </span>
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              {/* Split Kerja Tahap 4: Kiri Editor Word + Kanan Panel Tinjau & Asisten */}
+              {/* Tampilan Khusus 1: Cover (Halaman Sampul) + Live Preview A4 */}
+              {activeSection === "cover" && (
+                <CoverSectionPanel
+                  project={project}
+                  campusShortLabel={campusLabel}
+                  isSaving={isSavingFrontMatter}
+                  onSaveCover={handleSaveCover}
+                  onJumpToSection={selectStage4Section}
+                />
+              )}
+
+              {/* Tampilan Khusus 2: Kata Pengantar (Editor Langsung + Templat Gratis) */}
+              {activeSection === "kata_pengantar" && (
+                <KataPengantarSectionPanel
+                  project={project}
+                  isSaving={isSavingFrontMatter}
+                  onSaveKataPengantar={handleSaveKataPengantar}
+                  onJumpToSection={selectStage4Section}
+                />
+              )}
+
+              {/* Tampilan Khusus 3: Daftar Isi (Live Preview Otomatis) */}
+              {activeSection === "daftar_isi" && (
+                <DaftarIsiSectionPanel
+                  project={project}
+                  onJumpToSection={selectStage4Section}
+                  onJumpToExport={() => handleStageChange(5)}
+                />
+              )}
+
+              {/* Tampilan Khusus 4: Daftar Pustaka (Pratinjau Kertas Akademik) */}
+              {activeSection === "daftar_pustaka" && (
+                <DaftarPustakaSectionPanel
+                  project={project}
+                  copiedRefs={copiedRefs}
+                  onCopyAllReferences={handleCopyAllReferences}
+                  onJumpToStage2={() => handleStageChange(2)}
+                />
+              )}
+
+              {/* Split Kerja Bab I - Bab V Penutup: Kiri Editor Word + Kanan Panel Tinjau & Asisten */}
+              {activeSection.startsWith("bab_") && (
               <div className="npp-stage4-split">
                 <div className="npp-panel-card">
                   <div className="editor-topbar">
                     <div>
                       <div className="editor-chapter-label">
                         <strong>
-                          {activeChapter.chapterCode} &mdash; {activeChapter.title}
+                          {activeChapter.chapterNumber === 5
+                            ? "BAB V — PENUTUP (Kesimpulan & Saran)"
+                            : `${activeChapter.chapterCode} — ${activeChapter.title}`}
                         </strong>
                       </div>
                       <div className="editor-status-line">
@@ -1527,6 +1753,7 @@ export default function StudioWorkspacePage() {
                   />
                 </div>
               </div>
+              )}
             </div>
           )}
 
@@ -1624,14 +1851,17 @@ export default function StudioWorkspacePage() {
                 </div>
               )}
 
-              {/* 5 Poin Pemeriksaan Mutu Otomatis */}
+              {/* Poin Pemeriksaan Mutu Otomatis (Termasuk Cover & Kata Pengantar) */}
               {validation && (
                 <div className="npp-panel-card">
                   <h3 className="studio-card-heading" style={{ marginBottom: 12 }}>
-                    Daftar Periksa Kelengkapan Otomatis (5 Aspek Mutu)
+                    Daftar Periksa Kelengkapan Naskah Utuh (9 Bagian)
                   </h3>
                   <div className="npp-check-list">
-                    {validation.checks.map((chk) => (
+                    {[
+                      ...(validation.front_matter_check ? [validation.front_matter_check] : []),
+                      ...validation.checks,
+                    ].map((chk) => (
                       <div key={chk.code} className={`npp-check-row npp-check-${chk.status}`}>
                         <div className="npp-check-icon" aria-hidden="true">
                           {chk.status === "pass" ? "✓" : chk.status === "warn" ? "!" : "○"}
@@ -1650,9 +1880,16 @@ export default function StudioWorkspacePage() {
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            onClick={() => handleStageChange(chk.targetStage)}
+                            onClick={() => {
+                              if (chk.code === "front_matter") {
+                                setActiveSection("cover");
+                              }
+                              handleStageChange(chk.targetStage);
+                            }}
                           >
-                            Buka Tahap {chk.targetStage} &rarr;
+                            {chk.code === "front_matter"
+                              ? "Lengkapi Cover & Kata Pengantar →"
+                              : `Buka Tahap ${chk.targetStage} →`}
                           </button>
                         )}
                       </div>
@@ -1685,6 +1922,7 @@ export default function StudioWorkspacePage() {
                                   className="link-btn"
                                   onClick={() => {
                                     setActiveChapterNum(g.chapterNumber);
+                                    setActiveSection(`bab_${g.chapterNumber}` as Stage4SectionKey);
                                     handleStageChange(4);
                                   }}
                                 >
@@ -1746,6 +1984,7 @@ export default function StudioWorkspacePage() {
                         className="npp-chap-stat-card"
                         onClick={() => {
                           setActiveChapterNum(cs.chapterNumber);
+                          setActiveSection(`bab_${cs.chapterNumber}` as Stage4SectionKey);
                           handleStageChange(4);
                         }}
                       >

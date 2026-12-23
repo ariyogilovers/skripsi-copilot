@@ -3554,3 +3554,408 @@ footer {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ===================================================================== */
+/* Sprint H6.6: Navigasi 9 Bagian Naskah Utuh + Pratinjau A4 Cover/TOC   */
+/* ===================================================================== */
+
+.npp-doc-nav-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 4px 16px rgba(15, 42, 74, 0.05);
+}
+
+.npp-doc-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.npp-doc-nav-group + .npp-doc-nav-group {
+  padding-top: 9px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.npp-doc-nav-group-label {
+  flex: 0 0 116px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #475569;
+}
+
+.npp-doc-nav-row {
+  flex: 1 1 320px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.npp-doc-nav-chapters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+}
+
+.npp-doc-pill {
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  font-family: inherit;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.npp-doc-pill:hover {
+  border-color: #2563eb;
+  background: #ffffff;
+}
+
+.npp-doc-pill strong {
+  font-size: 0.82rem;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.npp-doc-pill-active {
+  border-color: #0f2a4a;
+  background: linear-gradient(135deg, #0f2a4a 0%, #1e3a8a 100%);
+  box-shadow: 0 4px 12px rgba(15, 42, 74, 0.18);
+}
+
+.npp-doc-pill-active strong {
+  color: #ffffff;
+}
+
+.npp-doc-pill-active .npp-chap-words {
+  color: #cbd5e1;
+}
+
+.npp-doc-pill-active .status-pill {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+/* Cover (Halaman Sampul) Split + Live Preview A4 */
+.npp-cover-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.npp-preview-container {
+  background: #f1f5f9;
+}
+
+.a4-cover-sheet {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
+  padding: 34px 30px;
+  min-height: 540px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  text-align: center;
+  font-family: Georgia, "Times New Roman", serif;
+  color: #0f172a;
+}
+
+.a4-cover-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.a4-cover-type {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.a4-cover-title {
+  font-size: 1.04rem;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 0 6px;
+}
+
+.a4-cover-purpose {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: #334155;
+  max-width: 340px;
+  margin: 0 auto;
+}
+
+.a4-cover-emblem {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 2px double #0f2a4a;
+  background: #f8fafc;
+  color: #0f2a4a;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 18px 0;
+}
+
+.a4-cover-middle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.88rem;
+  width: 100%;
+}
+
+.a4-cover-by {
+  font-size: 0.8rem;
+  color: #475569;
+  margin-bottom: 2px;
+}
+
+.a4-cover-name {
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.a4-cover-nim {
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.a4-placeholder {
+  color: #b45309;
+  background: #fef3c7;
+  padding: 1px 8px;
+  border-radius: 4px;
+  align-self: center;
+}
+
+.a4-cover-advisors {
+  margin-top: 12px;
+  font-size: 0.78rem;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.a4-cover-adv-label {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.a4-cover-footer {
+  margin-top: 22px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+}
+
+/* Kata Pengantar Signature Preview */
+.a4-kp-signature-box {
+  margin-top: 14px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.a4-kp-sig-note {
+  flex: 1 1 260px;
+  font-size: 0.82rem;
+  color: #475569;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.a4-kp-sig-preview {
+  min-width: 190px;
+  text-align: right;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.88rem;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+/* Daftar Isi & Daftar Pustaka Academic Paper Preview */
+.a4-toc-sheet,
+.a4-bib-sheet {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  padding: 28px 32px;
+  font-family: Georgia, "Times New Roman", serif;
+  color: #0f172a;
+}
+
+.a4-sheet-heading {
+  text-align: center;
+  font-size: 1.06rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin-bottom: 20px;
+}
+
+.a4-toc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.a4-toc-chapter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.a4-toc-row {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: 6px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: #0f172a;
+  transition: background 0.14s ease;
+}
+
+.a4-toc-row:hover {
+  background: #eff6ff;
+}
+
+.a4-toc-static {
+  cursor: default;
+}
+
+.a4-toc-static:hover {
+  background: transparent;
+}
+
+.a4-toc-major {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.a4-toc-sub {
+  padding-left: 24px;
+  font-size: 0.86rem;
+  color: #334155;
+}
+
+.a4-toc-outline-tag {
+  font-family: inherit;
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+.a4-toc-label {
+  flex: 0 1 auto;
+}
+
+.a4-toc-dots {
+  flex: 1 1 24px;
+  border-bottom: 1px dotted #94a3b8;
+  min-width: 18px;
+}
+
+.a4-toc-page {
+  flex: 0 0 auto;
+  font-size: 0.82rem;
+  color: #475569;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.a4-bib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.a4-bib-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.a4-bib-text {
+  padding-left: 2.2em;
+  text-indent: -2.2em;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  text-align: justify;
+  color: #0f172a;
+}
+
+.a4-bib-link {
+  margin-left: 2.2em;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #1d4ed8;
+  width: fit-content;
+}
+
+.a4-bib-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 1180px) {
+  .npp-cover-split {
+    grid-template-columns: 1fr;
+  }
+
+  .npp-doc-nav-chapters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .npp-doc-nav-group-label {
+    flex: 1 1 100%;
+  }
+
+  .npp-doc-nav-chapters {
+    grid-template-columns: 1fr;
+  }
+
+  .a4-toc-sheet,
+  .a4-bib-sheet {
+    padding: 18px 16px;
+  }
+}

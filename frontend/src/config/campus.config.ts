@@ -54,3 +54,16 @@ export interface CampusProfilesConfig {
 
 export const campusProfilesConfig: CampusProfilesConfig =
   rawCampusConfig as CampusProfilesConfig;
+
+export function formatCampusDropdownLabel(
+  campus: Pick<CampusProfile, "campusName" | "shortName">
+): string {
+  const name = (campus.campusName || "").trim();
+  const shortName = (campus.shortName || "").trim();
+  if (!shortName) return name;
+  const suffix = `(${shortName})`;
+  if (name.toLowerCase().includes(suffix.toLowerCase())) {
+    return name;
+  }
+  return `${name} (${shortName})`;
+}

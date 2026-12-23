@@ -24,6 +24,7 @@ from app.schemas.models import (
     ChapterReviseResponse,
     ChapterUpdateRequest,
     ChapterUpdateResponse,
+    FrontMatterData,
     MethodologyRecommendation,
     OutlineGenerateRequest,
     OutlineGenerateResponse,
@@ -71,6 +72,21 @@ DEFAULT_CHAPTERS: Tuple[Tuple[int, str, str], ...] = (
     (4, "BAB IV", "HASIL DAN PEMBAHASAN"),
     (5, "BAB V", "PENUTUP"),
 )
+
+CAMPUS_DEFAULT_METADATA: Dict[str, Tuple[str, str]] = {
+    "ui": ("Universitas Indonesia", "Depok"),
+    "ugm": ("Universitas Gadjah Mada", "Yogyakarta"),
+    "itb": ("Institut Teknologi Bandung", "Bandung"),
+    "ipb": ("IPB University", "Bogor"),
+    "unair": ("Universitas Airlangga", "Surabaya"),
+    "undip": ("Universitas Diponegoro", "Semarang"),
+    "ub": ("Universitas Brawijaya", "Malang"),
+    "unpad": ("Universitas Padjadjaran", "Bandung"),
+    "its": ("Institut Teknologi Sepuluh Nopember", "Surabaya"),
+    "ut": ("Universitas Terbuka", "Tangerang Selatan"),
+}
+
+DEFAULT_FRONT_MATTER_YEAR = "2026"
 
 VALID_DEGREE_LEVELS = {"D3", "D4", "S1", "S2", "S3", "KTI"}
 VALID_CITATION_STYLES = {"APA7", "IEEE", "HARVARD", "CHICAGO"}
@@ -125,6 +141,119 @@ def _compute_progress(chapter_statuses: List[str]) -> Tuple[int, int, int]:
     outlined_count = sum(1 for st in chapter_statuses if st != "not_started")
     completed_count = sum(1 for st in chapter_statuses if st == "completed")
     return int(progress_percent), int(outlined_count), int(completed_count)
+
+
+def build_default_kata_pengantar_html(
+    *,
+    title: str,
+    degree_level: str,
+    major: str,
+    faculty: str = "",
+    university: str = "",
+    advisor1: str = "",
+    advisor2: str = "",
+) -> str:
+    """Generate a polite Indonesian academic Kata Pengantar template in Tiptap HTML."""
+    deg = (degree_level or "S1").strip().upper()
+    work_label = "tesis" if deg == "S2" else ("karya tulis ilmiah" if deg == "KTI" else "skripsi")
+    safe_title = html_lib.escape((title or "Judul Penelitian").strip())
+    safe_major = html_lib.escape((major or "Program Studi Terkait").strip())
+    safe_faculty = html_lib.escape((faculty or "").strip())
+    safe_univ = html_lib.escape((university or "Universitas").strip())
+
+    faculty_clause = f", {safe_faculty}" if safe_faculty else ""
+    univ_clause = f", {safe_univ}" if safe_univ else ""
+
+    adv1 = html_lib.escape((advisor1 or "").strip())
+    adv2 = html_lib.escape((advisor2 or "").strip())
+    if adv1 and adv2:
+        advisor_line = (
+            f"{adv1} selaku Dosen Pembimbing I dan {adv2} selaku Dosen Pembimbing II "
+            "yang telah meluangkan waktu, memberikan arahan, serta masukan konstruktif selama proses penyusunan."
+        )
+    elif adv1:
+        advisor_line = (
+            f"{adv1} selaku Dosen Pembimbing yang telah meluangkan waktu, memberikan bimbingan, "
+            "serta masukan berharga sejak penyusunan rancangan hingga penyelesaian naskah ini."
+        )
+    else:
+        advisor_line = (
+            "Bapak/Ibu Dosen Pembimbing yang telah meluangkan waktu, memberikan arahan, "
+            "serta masukan berharga selama proses penyusunan naskah ini."
+        )
+
+    return (
+        f"<p>Puji syukur penulis panjatkan ke hadirat Tuhan Yang Maha Esa atas segala rahmat dan karunia-Nya "
+        f"sehingga penulis dapat menyelesaikan penyusunan {work_label} yang berjudul "
+        f"&ldquo;{safe_title}&rdquo; pada Program Studi {safe_major}{faculty_clause}{univ_clause}. "
+        f"Naskah ini disusun sebagai salah satu syarat akademik jenjang {html_lib.escape(deg)} dan merupakan "
+        f"karya orisinal yang disusun dengan penuh tanggung jawab ilmiah.</p>"
+        f"<p>Penyusunan {work_label} ini tidak terlepas dari bantuan, bimbingan, dan dukungan dari berbagai pihak. "
+        f"Pada kesempatan ini, penulis menyampaikan ucapan terima kasih yang tulus kepada:</p>"
+        f"<ol>"
+        f"<li>{advisor_line}</li>"
+        f"<li>Pimpinan fakultas, ketua program studi, serta seluruh dosen dan staf pengajar "
+        f"{safe_univ} atas ilmu dan dukungan akademik yang diberikan.</li>"
+        f"<li>Orang tua, keluarga, sahabat, serta seluruh responden dan pihak terkait yang telah "
+        f"membantu kelancaran pengumpulan data penelitian.</li>"
+        f"</ol>"
+        f"<p>Penulis menyadari bahwa naskah ini masih memiliki keterbatasan. Oleh karena itu, kritik dan saran "
+        f"yang membangun sangat diharapkan demi penyempurnaan karya ilmiah ini. Semoga {work_label} ini dapat "
+        f"memberikan manfaat bagi pengembangan keilmuan maupun praktik di lapangan.</p>"
+    )
+
+
+def _parse_front_matter(
+    raw_json: str | None,
+    *,
+    title: str,
+    degree_level: str,
+    major: str,
+    campus_code: str,
+) -> FrontMatterData:
+    parsed = _safe_json_loads(raw_json, {})
+    if not isinstance(parsed, dict):
+        parsed = {}
+    fm_raw = parsed.get("frontMatter")
+    if not isinstance(fm_raw, dict):
+        fm_raw = {}
+
+    default_univ, default_city = CAMPUS_DEFAULT_METADATA.get(
+        (campus_code or "").strip().lower(),
+        ("", ""),
+    )
+
+    author_name = str(fm_raw.get("authorName") or "").strip()
+    student_id = str(fm_raw.get("studentId") or "").strip()
+    faculty = str(fm_raw.get("faculty") or "").strip()
+    university = str(fm_raw.get("university") or "").strip() or default_univ
+    city = str(fm_raw.get("city") or "").strip() or default_city
+    year = str(fm_raw.get("year") or "").strip() or DEFAULT_FRONT_MATTER_YEAR
+    advisor1 = str(fm_raw.get("advisor1") or "").strip()
+    advisor2 = str(fm_raw.get("advisor2") or "").strip()
+    kata_pengantar_html = str(fm_raw.get("kataPengantarHtml") or "").strip()
+    if not kata_pengantar_html:
+        kata_pengantar_html = build_default_kata_pengantar_html(
+            title=title,
+            degree_level=degree_level,
+            major=major,
+            faculty=faculty,
+            university=university,
+            advisor1=advisor1,
+            advisor2=advisor2,
+        )
+
+    return FrontMatterData(
+        authorName=author_name,
+        studentId=student_id,
+        faculty=faculty,
+        university=university,
+        city=city,
+        year=year,
+        advisor1=advisor1,
+        advisor2=advisor2,
+        kataPengantarHtml=kata_pengantar_html,
+    )
 
 
 def _parse_outline_meta(raw_json: str | None) -> OutlineMeta:
@@ -292,6 +421,13 @@ def get_project_detail(db_path: Path, user_id: str, project_id: str) -> ProjectD
     progress_pct, outlined_count, completed_count = _compute_progress([c.status for c in chapters])
     total_words = sum(c.wordCount for c in chapters)
     outline_meta = _parse_outline_meta(row["outline_meta_json"])
+    front_matter = _parse_front_matter(
+        row["outline_meta_json"],
+        title=str(row["title"]),
+        degree_level=str(row["degree_level"]),
+        major=str(row["major"] or ""),
+        campus_code=str(row["campus_code"] or "ui"),
+    )
 
     return ProjectDetailResponse(
         id=str(row["id"]),
@@ -313,6 +449,7 @@ def get_project_detail(db_path: Path, user_id: str, project_id: str) -> ProjectD
         createdAt=str(row["created_at"]),
         updatedAt=str(row["updated_at"]),
         outlineMeta=outline_meta,
+        frontMatter=front_matter,
         chapters=chapters,
         references=references,
     )
@@ -435,12 +572,29 @@ def update_project(
     now = utc_now_iso()
     with get_connection(db_path) as conn:
         campus_profile_id = _resolve_campus_profile_id(conn, campus_code)
+        raw_meta_row = conn.execute(
+            "SELECT outline_meta_json FROM projects WHERE id = ? AND user_id = ?",
+            (project_id, user_id),
+        ).fetchone()
+        raw_meta = _safe_json_loads(raw_meta_row["outline_meta_json"] if raw_meta_row else None, {})
+        if not isinstance(raw_meta, dict):
+            raw_meta = {}
+
+        if payload.frontMatter is not None:
+            fm_existing = raw_meta.get("frontMatter")
+            if not isinstance(fm_existing, dict):
+                fm_existing = {}
+            fm_updates = payload.frontMatter.model_dump(exclude_none=True)
+            for fm_key, fm_val in fm_updates.items():
+                fm_existing[fm_key] = str(fm_val).strip()
+            raw_meta["frontMatter"] = fm_existing
+
         conn.execute(
             """
             UPDATE projects
             SET title = ?, topic = ?, major = ?, research_object = ?,
                 degree_level = ?, campus_code = ?, campus_profile_id = ?,
-                citation_style = ?, status = ?, updated_at = ?
+                citation_style = ?, status = ?, outline_meta_json = ?, updated_at = ?
             WHERE id = ? AND user_id = ?
             """,
             (
@@ -453,6 +607,7 @@ def update_project(
                 campus_profile_id,
                 citation_style,
                 status,
+                json.dumps(raw_meta, ensure_ascii=False),
                 now,
                 project_id,
                 user_id,
@@ -523,6 +678,16 @@ def generate_project_outline(
     }
 
     with get_connection(db_path) as conn:
+        existing_meta_row = conn.execute(
+            "SELECT outline_meta_json FROM projects WHERE id = ? AND user_id = ?",
+            (project_id, user_id),
+        ).fetchone()
+        existing_raw_meta = _safe_json_loads(
+            existing_meta_row["outline_meta_json"] if existing_meta_row else None, {}
+        )
+        if isinstance(existing_raw_meta, dict) and isinstance(existing_raw_meta.get("frontMatter"), dict):
+            outline_meta_payload["frontMatter"] = existing_raw_meta["frontMatter"]
+
         conn.execute(
             """
             UPDATE projects

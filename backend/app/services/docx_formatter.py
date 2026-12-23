@@ -822,7 +822,8 @@ def build_studio_project_docx(
     _apply_section_geometry(front_section, profile)
     _configure_front_matter_numbering(front_section, profile)
 
-    # 1. Halaman Judul / Sampul
+    # 1. Halaman Judul / Sampul (Cover) menggunakan data nyata frontMatter
+    fm = project.frontMatter
     work_label = (
         "TESIS"
         if project.degreeLevel.upper() == "S2"
@@ -830,19 +831,19 @@ def build_studio_project_docx(
     )
     p_cover_label = out_doc.add_paragraph()
     p_cover_label.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_cover_label.paragraph_format.space_before = Pt(24)
-    p_cover_label.paragraph_format.space_after = Pt(18)
+    p_cover_label.paragraph_format.space_before = Pt(20)
+    p_cover_label.paragraph_format.space_after = Pt(16)
     _set_run_font(p_cover_label.add_run(work_label), profile.fontName, profile.headingSizePt, bold=True)
 
     p_cover_title = out_doc.add_paragraph()
     p_cover_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_cover_title.paragraph_format.line_spacing = profile.lineSpacing
-    p_cover_title.paragraph_format.space_after = Pt(24)
+    p_cover_title.paragraph_format.space_after = Pt(22)
     _set_run_font(p_cover_title.add_run(project.title.upper()), profile.fontName, profile.headingSizePt, bold=True)
 
     p_purpose = out_doc.add_paragraph()
     p_purpose.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_purpose.paragraph_format.space_after = Pt(28)
+    p_purpose.paragraph_format.space_after = Pt(24)
     _set_run_font(
         p_purpose.add_run(
             f"Diajukan untuk Memenuhi Sebagian Persyaratan Memperoleh Gelar Akademik Jenjang {project.degreeLevel}"
@@ -852,22 +853,58 @@ def build_studio_project_docx(
         bold=False,
     )
 
+    author_display = (fm.authorName or "").strip() or "[Nama Lengkap Mahasiswa]"
+    student_id_display = (fm.studentId or "").strip() or "[Isi NIM Anda]"
+
     p_author = out_doc.add_paragraph()
     p_author.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_author.paragraph_format.space_after = Pt(32)
+    p_author.paragraph_format.line_spacing = 1.35
+    p_author.paragraph_format.space_after = Pt(22)
     _set_run_font(
-        p_author.add_run("Disusun oleh:\n[Nama Lengkap Mahasiswa]\nNIM: [Isi NIM Anda]"),
+        p_author.add_run(f"Disusun oleh:\n{author_display}\nNIM: {student_id_display}"),
         profile.fontName,
         profile.fontSizePt,
         bold=True,
     )
 
+    advisor1_display = (fm.advisor1 or "").strip()
+    advisor2_display = (fm.advisor2 or "").strip()
+    if advisor1_display or advisor2_display:
+        advisor_lines = ["Dosen Pembimbing:"]
+        if advisor1_display:
+            advisor_lines.append(
+                f"Pembimbing I: {advisor1_display}" if advisor2_display else advisor1_display
+            )
+        if advisor2_display:
+            advisor_lines.append(f"Pembimbing II: {advisor2_display}")
+        p_advisor = out_doc.add_paragraph()
+        p_advisor.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_advisor.paragraph_format.line_spacing = 1.3
+        p_advisor.paragraph_format.space_after = Pt(22)
+        _set_run_font(
+            p_advisor.add_run("\n".join(advisor_lines)),
+            profile.fontName,
+            profile.fontSizePt,
+            bold=False,
+        )
+
     p_campus = out_doc.add_paragraph()
     p_campus.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_campus.paragraph_format.space_before = Pt(36)
-    major_line = f"PROGRAM STUDI {project.major.upper()}\n" if project.major else ""
+    p_campus.paragraph_format.line_spacing = 1.35
+    p_campus.paragraph_format.space_before = Pt(28)
+    institution_lines: List[str] = []
+    if project.major and project.major.strip():
+        institution_lines.append(f"PROGRAM STUDI {project.major.strip().upper()}")
+    if fm.faculty and fm.faculty.strip():
+        institution_lines.append(fm.faculty.strip().upper())
+    university_display = (fm.university or "").strip() or profile.campusName
+    institution_lines.append(university_display.upper())
+    if fm.city and fm.city.strip():
+        institution_lines.append(fm.city.strip().upper())
+    year_display = (fm.year or "").strip() or "2026"
+    institution_lines.append(year_display)
     _set_run_font(
-        p_campus.add_run(f"{major_line}{profile.campusName.upper()}\n2026"),
+        p_campus.add_run("\n".join(institution_lines)),
         profile.fontName,
         profile.fontSizePt,
         bold=True,
@@ -875,38 +912,49 @@ def build_studio_project_docx(
 
     out_doc.add_page_break()
 
-    # 2. Kata Pengantar
-    kp_title = out_doc.add_paragraph()
+    # 2. Kata Pengantar (Heading 1 agar masuk TOC otomatis + HTML hasil suntingan mahasiswa)
+    kp_title = out_doc.add_heading("", level=1)
     kp_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     kp_title.paragraph_format.line_spacing = profile.lineSpacing
+    kp_title.paragraph_format.space_before = Pt(0)
     kp_title.paragraph_format.space_after = Pt(12)
     _set_run_font(kp_title.add_run("KATA PENGANTAR"), profile.fontName, profile.headingSizePt, bold=True)
 
-    kp_body_1 = out_doc.add_paragraph()
-    kp_body_1.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    kp_body_1.paragraph_format.line_spacing = profile.lineSpacing
-    kp_body_1.paragraph_format.first_line_indent = Cm(profile.firstLineIndentCm)
-    _set_run_font(
-        kp_body_1.add_run(
-            f'Puji syukur penulis panjatkan ke hadirat Tuhan Yang Maha Esa atas tersusunnya naskah {work_label.title()} '
-            f'berjudul "{project.title}" pada Program Studi {project.major or "[Program Studi]"}. '
-            "Naskah ini disusun sebagai bentuk tanggung jawab akademik dan karya orisinal penulis."
-        ),
-        profile.fontName,
-        profile.fontSizePt,
+    kp_rendered = _render_tiptap_html_into_doc(
+        out_doc=out_doc,
+        content_html=fm.kataPengantarHtml or "",
+        content_text="",
+        profile=profile,
+        chapter_code="KATA PENGANTAR",
+        chapter_title="",
     )
+    if kp_rendered == 0:
+        kp_fallback = out_doc.add_paragraph()
+        kp_fallback.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        kp_fallback.paragraph_format.line_spacing = profile.lineSpacing
+        kp_fallback.paragraph_format.first_line_indent = Cm(profile.firstLineIndentCm)
+        _set_run_font(
+            kp_fallback.add_run(
+                f'Puji syukur penulis panjatkan ke hadirat Tuhan Yang Maha Esa atas tersusunnya naskah {work_label.title()} '
+                f'berjudul "{project.title}" pada Program Studi {project.major or "[Program Studi]"}. '
+                "Naskah ini disusun sebagai bentuk tanggung jawab akademik dan karya orisinal penulis."
+            ),
+            profile.fontName,
+            profile.fontSizePt,
+        )
 
-    kp_body_2 = out_doc.add_paragraph()
-    kp_body_2.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    kp_body_2.paragraph_format.line_spacing = profile.lineSpacing
-    kp_body_2.paragraph_format.first_line_indent = Cm(profile.firstLineIndentCm)
+    # Tanda tangan Kata Pengantar (Kota, Tahun & Nama Penulis)
+    city_clean = (fm.city or "").strip()
+    sign_date_line = f"{city_clean}, {year_display}" if city_clean else year_display
+    p_kp_sign = out_doc.add_paragraph()
+    p_kp_sign.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    p_kp_sign.paragraph_format.line_spacing = 1.25
+    p_kp_sign.paragraph_format.space_before = Pt(16)
     _set_run_font(
-        kp_body_2.add_run(
-            "Penulis mengucapkan terima kasih kepada [Nama Dosen Pembimbing], keluarga, serta seluruh pihak "
-            "yang telah memberikan bimbingan, dukungan, dan kesempatan selama proses penelitian berlangsung."
-        ),
+        p_kp_sign.add_run(f"{sign_date_line}\nPenulis,\n\n\n{author_display}"),
         profile.fontName,
         profile.fontSizePt,
+        bold=False,
     )
 
     out_doc.add_page_break()
@@ -940,13 +988,18 @@ def build_studio_project_docx(
         if idx > 0:
             out_doc.add_page_break()
 
+        chapter_heading_title = (
+            "PENUTUP"
+            if ch.chapterNumber == 5 and not (ch.title or "").strip()
+            else (ch.title or "").strip()
+        )
         h1 = out_doc.add_heading("", level=1)
         h1.alignment = WD_ALIGN_PARAGRAPH.CENTER
         h1.paragraph_format.line_spacing = profile.lineSpacing
         h1.paragraph_format.space_before = Pt(0)
         h1.paragraph_format.space_after = Pt(12)
         _set_run_font(
-            h1.add_run(f"{ch.chapterCode} {ch.title}".upper()),
+            h1.add_run(f"{ch.chapterCode} {chapter_heading_title}".upper()),
             profile.fontName,
             profile.headingSizePt,
             bold=True,
