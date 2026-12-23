@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.db import get_connection, utc_now_iso
 from app.schemas.models import (
     BrandConfig,
+    CampusProfilesConfig,
     ChapterCopilotRequest,
     ChapterCopilotResponse,
     ChapterImportDocxResponse,
@@ -37,8 +38,15 @@ from app.schemas.models import (
     ReferenceDeleteResponse,
     ReferenceSaveResponse,
     RevisionBlock,
+    SpreadsheetAnalyzeResponse,
 )
-from app.services.credit_service import consume_user_credits, get_feature_rule
+from app.services.credit_service import DebitReceipt, consume_user_credits, get_feature_rule
+from app.services.docx_formatter import (
+    FormattedDocxResult,
+    InvalidProfileError,
+    build_studio_project_docx,
+    resolve_format_profile,
+)
 from app.services.journal_service import normalize_doi
 from app.services.llm_adapter import (
     STUDIO_ETHICS_REMINDER,
@@ -48,6 +56,12 @@ from app.services.llm_adapter import (
     generate_chapter_copilot_content,
     generate_outline_content,
     generate_revision_content,
+)
+from app.services.spreadsheet_service import (
+    SpreadsheetValidationError,
+    compute_deterministic_analysis,
+    generate_bab4_narrative_from_stats,
+    load_and_validate_spreadsheet,
 )
 
 DEFAULT_CHAPTERS: Tuple[Tuple[int, str, str], ...] = (
@@ -1009,3 +1023,183 @@ def delete_project_reference(
         )
 
     return ReferenceDeleteResponse(deletedId=ref_id, totalReferences=total_refs)
+
+
+def analyze_project_spreadsheet(
+    db_path: Path,
+    brand_config: BrandConfig,
+    user_id: str,
+    project_id: str,
+    file_name: Optional[str] = None,
+    raw_bytes: Optional[bytes] = None,
+    sample_name: Optional[str] = None,
+    focus_note: str = "",
+) -> SpreadsheetAnalyzeResponse:
+    """Validate spreadsheet & compute deterministic stats BEFORE deducting 8 credits, then persist document history."""
+    project = get_project_detail(db_path, user_id, project_id)
+
+    # 1. Validasi ketat + hitung deterministik SEBELUM potong kredit (gagal = 0 kredit terpotong!)
+    try:
+        parsed = load_and_validate_spreadsheet(
+            file_name=file_name,
+            raw_bytes=raw_bytes,
+            sample_name=sample_name,
+        )
+        analysis = compute_deterministic_analysis(parsed)
+    except SpreadsheetValidationError as exc:
+        raise StudioValidationError(str(exc)) from exc
+
+    # 2. Potong 8 kredit atomik via CreditGuard
+    receipt = consume_user_credits(
+        db_path=db_path,
+        brand_config=brand_config,
+        user_id=user_id,
+        feature_code="spreadsheet_analysis",
+        quantity=1,
+        reference_id=f"{project_id}:sheet",
+        description=f"Analisis Data Spreadsheet Bab IV ({parsed.file_name})",
+    )
+
+    # 3. Susun saran narasi Bab IV yang 100% merujuk pada angka hasil hitung Python
+    narrative = generate_bab4_narrative_from_stats(
+        analysis=analysis,
+        topic=project.topic,
+        major=project.major,
+        research_object=project.researchObject,
+        focus_note=(focus_note or "").strip(),
+    )
+
+    # 4. Catat riwayat dokumen pada tabel documents (doc_type='dataset_csv')
+    doc_id = str(uuid.uuid4())
+    now = utc_now_iso()
+    storage_ref = (
+        f"sample://{parsed.file_name}"
+        if parsed.is_sample
+        else f"studio://{project_id}/spreadsheets/{doc_id}/{parsed.file_name}"
+    )
+    meta_blob = json.dumps(
+        {
+            "is_sample": parsed.is_sample,
+            "sample_label": parsed.sample_label,
+            "total_rows": analysis["total_rows"],
+            "numeric_columns": analysis["numeric_columns"],
+            "correlations_count": len(analysis["correlations"]),
+            "provider_used": narrative["provider_used"],
+        },
+        ensure_ascii=False,
+    )
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO documents (
+                id, project_id, user_id, doc_type, file_name, storage_path,
+                mime_type, file_size_bytes, status, metadata_json, created_at
+            )
+            VALUES (?, ?, ?, 'dataset_csv', ?, ?, ?, ?, 'ready', ?, ?)
+            """,
+            (
+                doc_id,
+                project_id,
+                user_id,
+                parsed.file_name,
+                storage_ref,
+                parsed.mime_type,
+                parsed.file_size_bytes,
+                meta_blob,
+                now,
+            ),
+        )
+        conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now, project_id))
+        conn.commit()
+
+    return SpreadsheetAnalyzeResponse(
+        document_id=doc_id,
+        file_name=analysis["file_name"],
+        is_sample=bool(analysis["is_sample"]),
+        sample_label=str(analysis["sample_label"]),
+        total_rows=int(analysis["total_rows"]),
+        columns=list(analysis["columns"]),
+        numeric_columns=list(analysis["numeric_columns"]),
+        preview_rows=list(analysis["preview_rows"]),
+        numeric_summary=analysis["numeric_summary"],
+        correlations=analysis["correlations"],
+        table_html=str(analysis["table_html"]),
+        narrative_html=narrative["narrative_html"],
+        narrative_text=narrative["narrative_text"],
+        ethical_notice=narrative["ethical_notice"],
+        provider_used=narrative["provider_used"],
+        credits_debited=receipt.credits_debited,
+        credits_remaining=receipt.balance_after,
+    )
+
+
+def export_project_docx(
+    db_path: Path,
+    brand_config: BrandConfig,
+    campus_config: CampusProfilesConfig,
+    user_id: str,
+    project_id: str,
+    campus_code_override: Optional[str] = None,
+) -> Tuple[FormattedDocxResult, DebitReceipt]:
+    """Assemble full Studio project (Cover, Kata Pengantar, TOC, BAB I-V, Daftar Pustaka) and deduct 5 credits."""
+    project = get_project_detail(db_path, user_id, project_id)
+
+    target_campus = (campus_code_override or project.campusCode or "ui").strip().lower()
+    try:
+        profile = resolve_format_profile(config=campus_config, campus_code=target_campus)
+    except InvalidProfileError as exc:
+        if campus_code_override:
+            raise StudioValidationError(str(exc)) from exc
+        profile = resolve_format_profile(config=campus_config, campus_code="ui")
+
+    # 1. Rakit dokumen Word utuh terlebih dahulu sebelum memotong kredit
+    formatted = build_studio_project_docx(project=project, profile=profile)
+
+    # 2. Potong 5 kredit atomik via CreditGuard
+    receipt = consume_user_credits(
+        db_path=db_path,
+        brand_config=brand_config,
+        user_id=user_id,
+        feature_code="auto_format_docx",
+        quantity=1,
+        reference_id=f"{project_id}:export:{profile.code}",
+        description=f"Ekspor 1-Klik Word Utuh Bab I-V ({profile.campusName})",
+    )
+
+    # 3. Simpan riwayat dokumen ekspor (doc_type='formatted_docx')
+    doc_id = str(uuid.uuid4())
+    now = utc_now_iso()
+    meta_blob = json.dumps(
+        {
+            "campus_code": profile.code,
+            "campus_name": profile.campusName,
+            "chapter_count": formatted.chapter_count,
+            "reference_count": len(project.references),
+        },
+        ensure_ascii=False,
+    )
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO documents (
+                id, project_id, user_id, doc_type, file_name, storage_path,
+                mime_type, file_size_bytes, status, metadata_json, created_at
+            )
+            VALUES (?, ?, ?, 'formatted_docx', ?, ?, ?, ?, 'ready', ?, ?)
+            """,
+            (
+                doc_id,
+                project_id,
+                user_id,
+                formatted.output_filename,
+                f"studio://{project_id}/exports/{doc_id}/{formatted.output_filename}",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                len(formatted.content),
+                meta_blob,
+                now,
+            ),
+        )
+        conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now, project_id))
+        conn.commit()
+
+    return formatted, receipt

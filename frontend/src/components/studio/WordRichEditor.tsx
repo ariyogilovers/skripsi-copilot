@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
+import { TableKit } from "@tiptap/extension-table";
 
 export interface WordRichEditorHandle {
   insertHtmlBlock: (html: string) => void;
@@ -30,6 +31,9 @@ const WordRichEditor = forwardRef<WordRichEditorHandle, WordRichEditorProps>(
         }),
         Placeholder.configure({
           placeholder: placeholderText,
+        }),
+        TableKit.configure({
+          table: { resizable: false },
         }),
       ],
       content: contentHtml || "",

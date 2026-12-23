@@ -194,6 +194,7 @@ class DemoWalletResponse(BaseModel):
     outlineGeneratorCost: int = 5
     chapterCopilotCost: int = 6
     revisionLabCost: int = 8
+    spreadsheetAnalysisCost: int = 8
 
 
 class JournalCitations(BaseModel):
@@ -462,3 +463,55 @@ class ChapterImportDocxResponse(BaseModel):
 class ReferenceDeleteResponse(BaseModel):
     deletedId: str
     totalReferences: int
+
+
+class FrequencyItem(BaseModel):
+    value: str
+    numeric_value: float
+    count: int
+    percent: float
+
+
+class NumericColumnSummary(BaseModel):
+    column: str
+    label: str
+    n: int
+    mean: float
+    std_dev: float
+    min: float
+    max: float
+    median: float
+    is_discrete: bool = False
+    frequency_distribution: List[FrequencyItem] = Field(default_factory=list)
+
+
+class CorrelationItem(BaseModel):
+    var_x: str
+    var_y: str
+    var_x_label: str
+    var_y_label: str
+    n: int
+    r: float
+    direction: str
+    strength: str
+    interpretation: str
+
+
+class SpreadsheetAnalyzeResponse(BaseModel):
+    document_id: str
+    file_name: str
+    is_sample: bool = False
+    sample_label: str = ""
+    total_rows: int
+    columns: List[str]
+    numeric_columns: List[str]
+    preview_rows: List[dict]
+    numeric_summary: List[NumericColumnSummary]
+    correlations: List[CorrelationItem]
+    table_html: str
+    narrative_html: str
+    narrative_text: str
+    ethical_notice: str
+    provider_used: str
+    credits_debited: int
+    credits_remaining: int

@@ -126,6 +126,58 @@ export interface JournalArticle {
   citations: JournalCitations;
 }
 
+export interface FrequencyItem {
+  value: string;
+  numeric_value: number;
+  count: number;
+  percent: number;
+}
+
+export interface NumericColumnSummary {
+  column: string;
+  label: string;
+  n: number;
+  mean: number;
+  std_dev: number;
+  min: number;
+  max: number;
+  median: number;
+  is_discrete: boolean;
+  frequency_distribution: FrequencyItem[];
+}
+
+export interface CorrelationItem {
+  var_x: string;
+  var_y: string;
+  var_x_label: string;
+  var_y_label: string;
+  n: number;
+  r: number;
+  direction: string;
+  strength: string;
+  interpretation: string;
+}
+
+export interface SpreadsheetAnalysisResult {
+  document_id: string;
+  file_name: string;
+  is_sample: boolean;
+  sample_label: string;
+  total_rows: number;
+  columns: string[];
+  numeric_columns: string[];
+  preview_rows: Record<string, string>[];
+  numeric_summary: NumericColumnSummary[];
+  correlations: CorrelationItem[];
+  table_html: string;
+  narrative_html: string;
+  narrative_text: string;
+  ethical_notice: string;
+  provider_used: string;
+  credits_debited: number;
+  credits_remaining: number;
+}
+
 export function extractFriendlyError(data: unknown, fallback: string): string {
   if (!data || typeof data !== "object") return fallback;
   const detail = (data as { detail?: unknown }).detail;

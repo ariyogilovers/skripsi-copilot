@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, File, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, Header, HTTPException, Response, UploadFile, status
 
-from app.config import get_settings, load_brand_config
+from app.config import get_settings, load_brand_config, load_campus_profiles
 from app.db import DEMO_USER_ID, ensure_demo_user
 from app.schemas.models import (
     ChapterCopilotRequest,
@@ -25,6 +25,7 @@ from app.schemas.models import (
     ProjectUpdateRequest,
     ReferenceDeleteResponse,
     ReferenceSaveResponse,
+    SpreadsheetAnalyzeResponse,
 )
 from app.services.credit_service import (
     DailyFupExceededError,
@@ -34,12 +35,14 @@ from app.services.credit_service import (
 from app.services.studio_service import (
     ProjectNotFoundError,
     StudioValidationError,
+    analyze_project_spreadsheet,
     create_project,
+    delete_project_reference,
+    export_project_docx,
     generate_project_outline,
     get_project_detail,
-    list_projects,
-    delete_project_reference,
     import_docx_to_chapter,
+    list_projects,
     run_chapter_copilot,
     run_chapter_revision,
     save_project_reference,
@@ -362,3 +365,143 @@ def delete_reference_endpoint(
         )
     except ProjectNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{project_id}/spreadsheet/analyze", response_model=SpreadsheetAnalyzeResponse)
+async def analyze_spreadsheet_endpoint(
+    project_id: str,
+    file: Optional[UploadFile] = File(default=None),
+    sample_name: Optional[str] = Form(default=None),
+    focus_note: str = Form(default=""),
+    user_id: Optional[str] = Form(default=None),
+    x_user_id: Optional[str] = Header(default=None),
+) -> SpreadsheetAnalyzeResponse:
+    settings = get_settings()
+    brand_config = load_brand_config(settings.brand_config_path)
+    effective_user = _resolve_effective_user(x_user_id, user_id)
+
+    raw_bytes: Optional[bytes] = None
+    file_name: Optional[str] = None
+    if file is not None:
+        raw_bytes = await file.read()
+        file_name = file.filename or ""
+
+    try:
+        return analyze_project_spreadsheet(
+            db_path=settings.sqlite_db_path,
+            brand_config=brand_config,
+            user_id=effective_user,
+            project_id=project_id,
+            file_name=file_name,
+            raw_bytes=raw_bytes,
+            sample_name=sample_name,
+            focus_note=focus_note,
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StudioValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except WalletNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InsufficientCreditsError as exc:
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "code": "INSUFFICIENT_CREDITS",
+                "message": (
+                    f"Analisis statistik dan penyusunan saran narasi Bab IV membutuhkan {exc.required_credits} kredit, "
+                    f"sedangkan sisa kredit Anda saat ini {exc.current_balance} kredit. "
+                    "Tenang, seluruh naskah Bab I-V dan file Anda tetap aman."
+                ),
+                "requiredCredits": exc.required_credits,
+                "currentBalance": exc.current_balance,
+                "shortfallCredits": exc.shortfall_credits,
+            },
+        ) from exc
+    except DailyFupExceededError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "DAILY_FUP_EXCEEDED",
+                "message": (
+                    f"Batas pemakaian wajar harian Anda sudah tercapai "
+                    f"({exc.daily_used}/{exc.daily_cap} kredit hari ini). "
+                    "Kredit Anda tidak terpotong."
+                ),
+                "dailyUsed": exc.daily_used,
+                "dailyCap": exc.daily_cap,
+                "requiredCredits": exc.required_credits,
+            },
+        ) from exc
+
+
+@router.post("/{project_id}/export-docx")
+def export_project_docx_endpoint(
+    project_id: str,
+    campus_code: Optional[str] = None,
+    x_user_id: Optional[str] = Header(default=None),
+) -> Response:
+    settings = get_settings()
+    brand_config = load_brand_config(settings.brand_config_path)
+    campus_config = load_campus_profiles(settings.campus_profiles_path)
+    effective_user = _resolve_effective_user(x_user_id)
+
+    try:
+        formatted, receipt = export_project_docx(
+            db_path=settings.sqlite_db_path,
+            brand_config=brand_config,
+            campus_config=campus_config,
+            user_id=effective_user,
+            project_id=project_id,
+            campus_code_override=campus_code,
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StudioValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except WalletNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InsufficientCreditsError as exc:
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "code": "INSUFFICIENT_CREDITS",
+                "message": (
+                    f"Ekspor dokumen Word utuh rapi kampus membutuhkan {exc.required_credits} kredit, "
+                    f"sedangkan sisa kredit Anda saat ini {exc.current_balance} kredit. "
+                    "Tenang, seluruh naskah Bab I-V Anda tetap tersimpan aman."
+                ),
+                "requiredCredits": exc.required_credits,
+                "currentBalance": exc.current_balance,
+                "shortfallCredits": exc.shortfall_credits,
+            },
+        ) from exc
+    except DailyFupExceededError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "DAILY_FUP_EXCEEDED",
+                "message": (
+                    f"Batas pemakaian wajar harian Anda sudah tercapai "
+                    f"({exc.daily_used}/{exc.daily_cap} kredit hari ini). "
+                    "Kredit Anda tidak terpotong."
+                ),
+                "dailyUsed": exc.daily_used,
+                "dailyCap": exc.daily_cap,
+                "requiredCredits": exc.required_credits,
+            },
+        ) from exc
+
+    headers = {
+        "Content-Disposition": f'attachment; filename="{formatted.output_filename}"',
+        "X-Campus-Code": formatted.campus_code,
+        "X-Campus-Name": formatted.campus_name,
+        "X-Credits-Debited": str(receipt.credits_debited),
+        "X-Credits-Remaining": str(receipt.balance_after),
+        "X-Chapters-Detected": str(formatted.chapter_count),
+    }
+    return Response(
+        content=formatted.content,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers=headers,
+    )

@@ -903,3 +903,230 @@ def generate_revision_content(inp: RevisionInput) -> Dict[str, Any]:
             pass
 
     return build_local_revision_blocks(inp)
+
+
+SPREADSHEET_ETHICAL_NOTICE = (
+    "100% angka dihitung langsung dari data file Anda, bukan karangan AI. "
+    "Asisten AI hanya membantu merangkai draf kalimat pembahasan Bab IV dari hasil hitung nyata tersebut."
+)
+
+
+@dataclass(frozen=True)
+class SpreadsheetNarrativeInput:
+    topic: str
+    major: str
+    research_object: str
+    file_name: str
+    total_rows: int
+    numeric_summary: list[Dict[str, Any]]
+    correlations: list[Dict[str, Any]]
+    focus_note: str = ""
+    is_sample: bool = False
+
+
+def build_local_spreadsheet_narrative(inp: SpreadsheetNarrativeInput) -> Dict[str, Any]:
+    """Build Bab IV narrative strictly referencing 100% deterministic Python-computed stats."""
+    topic = _clean_phrase(inp.topic, "variabel penelitian")
+    obj = _clean_phrase(inp.research_object, "responden penelitian")
+    focus = _clean_phrase(inp.focus_note, "")
+
+    paragraphs: list[str] = []
+
+    sample_prefix = (
+        "[CONTOH UJI SIMULASI] "
+        if inp.is_sample
+        else ""
+    )
+
+    col_phrases: list[str] = []
+    for item in inp.numeric_summary:
+        label = str(item["label"])
+        n_val = int(item["n"])
+        mean_val = float(item["mean"])
+        sd_val = float(item["std_dev"])
+        min_val = float(item["min"])
+        max_val = float(item["max"])
+        med_val = float(item["median"])
+        col_phrases.append(
+            f"{label} (n = {n_val}; rata-rata = {mean_val:.2f}; simpangan baku = {sd_val:.2f}; "
+            f"median = {med_val:.2f}; rentang {min_val:.2f} hingga {max_val:.2f})"
+        )
+
+    p1 = (
+        f"{sample_prefix}Berdasarkan pengolahan data langsung terhadap file {inp.file_name} yang memuat "
+        f"{inp.total_rows} baris responden pada kajian {topic} di {obj}, diperoleh gambaran statistik deskriptif "
+        f"sebagai berikut: " + "; ".join(col_phrases) + "."
+    )
+    paragraphs.append(p1)
+
+    # Highlight discrete / Likert frequency distribution when available
+    freq_highlights: list[str] = []
+    for item in inp.numeric_summary:
+        freq_list = item.get("frequency_distribution") or []
+        if freq_list:
+            top_item = max(freq_list, key=lambda f: int(f["count"]))
+            freq_highlights.append(
+                f"pada variabel {item['label']}, skor yang paling sering dipilih adalah {top_item['value']} "
+                f"sebanyak {top_item['count']} responden ({float(top_item['percent']):.1f}%)"
+            )
+    if freq_highlights:
+        p_freq = (
+            "Ditinjau dari sebaran frekuensi jawaban responden, "
+            + "; ".join(freq_highlights[:3])
+            + ". Pola sebaran ini membantu menggambarkan kecenderungan penilaian mayoritas responden sebelum masuk ke pembahasan mendalam."
+        )
+        paragraphs.append(p_freq)
+
+    # Highlight deterministic Pearson correlations
+    if inp.correlations:
+        sorted_corrs = sorted(inp.correlations, key=lambda c: abs(float(c["r"])), reverse=True)
+        top_corr = sorted_corrs[0]
+        r_val = float(top_corr["r"])
+        dir_label = str(top_corr["direction"]).lower()
+        str_label = str(top_corr["strength"]).lower()
+
+        corr_sentences = [
+            (
+                f"Analisis hubungan antarvariabel menunjukkan keterkaitan paling menonjol antara "
+                f"{top_corr['var_x_label']} dan {top_corr['var_y_label']} dengan koefisien korelasi Pearson "
+                f"r = {r_val:.3f} (n = {int(top_corr['n'])}, arah {dir_label}, kekuatan {str_label})."
+            )
+        ]
+
+        # Also mention strongest opposite direction if both positive and negative exist
+        opp_corr = next(
+            (
+                c
+                for c in sorted_corrs[1:]
+                if str(c["direction"]) != str(top_corr["direction"]) and str(c["direction"]) != "Netral"
+            ),
+            None,
+        )
+        if opp_corr is not None:
+            corr_sentences.append(
+                f"Selain itu, ditemukan pula hubungan berlawanan arah antara {opp_corr['var_x_label']} dan "
+                f"{opp_corr['var_y_label']} dengan r = {float(opp_corr['r']):.3f} "
+                f"(arah {str(opp_corr['direction']).lower()}, kekuatan {str(opp_corr['strength']).lower()})."
+            )
+        elif len(sorted_corrs) > 1:
+            sec = sorted_corrs[1]
+            corr_sentences.append(
+                f"Hubungan menonjol berikutnya terlihat antara {sec['var_x_label']} dan {sec['var_y_label']} "
+                f"dengan r = {float(sec['r']):.3f} (arah {str(sec['direction']).lower()}, "
+                f"kekuatan {str(sec['strength']).lower()})."
+            )
+
+        corr_sentences.append(
+            "Perlu dicatat bahwa nilai korelasi menunjukkan keterkaitan pola antarangka pada data, "
+            "bukan pembuktian sebab-akibat secara mutlak tanpa uji lanjutan sesuai arahan pembimbing."
+        )
+        paragraphs.append(" ".join(corr_sentences))
+
+    focus_clause = f" Terkait fokus pembahasan Anda ({focus})," if focus else " Sebagai tindak lanjut pembahasan,"
+    p_close = (
+        f"{focus_clause} kaitkan seluruh angka temuan di atas dengan landasan teori pada Bab II serta "
+        "bandingkan dengan penelitian terdahulu yang relevan [Tambahkan perbandingan dengan 2-3 jurnal asli ber-DOI Anda] "
+        "dan lengkapi konteks lapangan penelitian Anda."
+    ).strip()
+    paragraphs.append(p_close)
+
+    heading_html = "<h3>4.2 Pembahasan Hasil Pengolahan Data</h3>"
+    narrative_html = heading_html + "".join(f"<p>{_escape_html_text(p)}</p>" for p in paragraphs)
+    narrative_text = "4.2 Pembahasan Hasil Pengolahan Data\n\n" + "\n\n".join(paragraphs)
+
+    return {
+        "narrativeHtml": narrative_html,
+        "narrativeText": narrative_text,
+        "providerUsed": "local_structured",
+        "ethicalNotice": SPREADSHEET_ETHICAL_NOTICE,
+    }
+
+
+def generate_spreadsheet_narrative_content(inp: SpreadsheetNarrativeInput) -> Dict[str, Any]:
+    """Generate Bab IV narrative strictly grounded in Python-computed metrics (Gemini/OpenAI/local_structured)."""
+    provider = os.getenv("LLM_PROVIDER", "local_structured").strip().lower()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+
+    compact_stats = json.dumps(
+        {
+            "file_name": inp.file_name,
+            "total_rows": inp.total_rows,
+            "numeric_summary": inp.numeric_summary,
+            "correlations": inp.correlations[:8],
+        },
+        ensure_ascii=False,
+    )
+    prompt = (
+        "Anda adalah asisten penulisan Bab IV skripsi bahasa Indonesia yang etis. "
+        "WAJIB merujuk HANYA pada angka hasil perhitungan Python berikut dan DILARANG mengarang angka tambahan apa pun. "
+        "Kembalikan JSON valid dengan kunci: paragraphs (array 3-4 string paragraf akademik Bab IV). "
+        f"Topik: {inp.topic}; Jurusan: {inp.major}; Objek: {inp.research_object}; "
+        f"Fokus tambahan: {inp.focus_note}; Data terhitung Python: {compact_stats}"
+    )
+
+    if provider == "gemini" and gemini_key:
+        try:
+            model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            resp = httpx.post(
+                url,
+                params={"key": gemini_key},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
+                },
+                timeout=20.0,
+            )
+            resp.raise_for_status()
+            parsed = _extract_json_object(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
+            if parsed and isinstance(parsed.get("paragraphs"), list) and parsed["paragraphs"]:
+                paras = [str(p).strip() for p in parsed["paragraphs"] if str(p).strip()]
+                if paras:
+                    html = "<h3>4.2 Pembahasan Hasil Pengolahan Data</h3>" + "".join(
+                        f"<p>{_escape_html_text(p)}</p>" for p in paras
+                    )
+                    return {
+                        "narrativeHtml": html,
+                        "narrativeText": "4.2 Pembahasan Hasil Pengolahan Data\n\n" + "\n\n".join(paras),
+                        "providerUsed": f"gemini:{model}",
+                        "ethicalNotice": SPREADSHEET_ETHICAL_NOTICE,
+                    }
+        except Exception:
+            pass
+
+    if provider == "openai" and openai_key:
+        try:
+            model = os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL).strip() or DEFAULT_OPENAI_MODEL
+            resp = httpx.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {openai_key}", "Content-Type": "application/json"},
+                json={
+                    "model": model,
+                    "temperature": 0.2,
+                    "response_format": {"type": "json_object"},
+                    "messages": [
+                        {"role": "system", "content": "Anda asisten penulisan Bab IV skripsi yang etis dan akurat."},
+                        {"role": "user", "content": prompt},
+                    ],
+                },
+                timeout=20.0,
+            )
+            resp.raise_for_status()
+            parsed = _extract_json_object(resp.json()["choices"][0]["message"]["content"])
+            if parsed and isinstance(parsed.get("paragraphs"), list) and parsed["paragraphs"]:
+                paras = [str(p).strip() for p in parsed["paragraphs"] if str(p).strip()]
+                if paras:
+                    html = "<h3>4.2 Pembahasan Hasil Pengolahan Data</h3>" + "".join(
+                        f"<p>{_escape_html_text(p)}</p>" for p in paras
+                    )
+                    return {
+                        "narrativeHtml": html,
+                        "narrativeText": "4.2 Pembahasan Hasil Pengolahan Data\n\n" + "\n\n".join(paras),
+                        "providerUsed": f"openai:{model}",
+                        "ethicalNotice": SPREADSHEET_ETHICAL_NOTICE,
+                    }
+        except Exception:
+            pass
+
+    return build_local_spreadsheet_narrative(inp)

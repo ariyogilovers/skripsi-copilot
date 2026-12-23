@@ -7,12 +7,13 @@ import { brandConfig, getCreditRule } from "@/config/brand.config";
 import { campusProfilesConfig } from "@/config/campus.config";
 import WordRichEditor, { WordRichEditorHandle } from "@/components/studio/WordRichEditor";
 import StudioAiPanel from "@/components/studio/StudioAiPanel";
+import SpreadsheetPanel from "@/components/studio/SpreadsheetPanel";
 import { extractFriendlyError, ProjectDetail } from "@/components/studio/types";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://127.0.0.1:8010";
 
-type CenterView = "chapter" | "references" | "spreadsheet_preview" | "defense_preview";
+type CenterView = "chapter" | "references" | "spreadsheet" | "defense_preview";
 type MobilePane = "map" | "editor" | "ai";
 
 const CHAPTER_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
@@ -50,6 +51,8 @@ export default function StudioWorkspacePage() {
   const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved">("saved");
   const [liveWordCount, setLiveWordCount] = useState<number>(0);
   const [isImportingDocx, setIsImportingDocx] = useState(false);
+  const [isExportingDocx, setIsExportingDocx] = useState(false);
+  const [exportTipFile, setExportTipFile] = useState<string | null>(null);
   const [copiedRefs, setCopiedRefs] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
@@ -289,6 +292,91 @@ export default function StudioWorkspacePage() {
     showToast("success", `${lines.length} Daftar Pustaka tersalin ke papan klip!`);
   }
 
+  async function handleInsertSpreadsheetToBab4(
+    tableHtml: string,
+    narrativeHtml: string,
+    plainFallback: string
+  ) {
+    if (!project) return;
+    const bab4 = project.chapters.find((c) => c.chapterNumber === 4);
+    const existingHtml = bab4?.contentHtml?.trim() || "";
+    const existingText = bab4?.contentText?.trim() || "";
+    const nextHtml = existingHtml ? `${existingHtml}${tableHtml}${narrativeHtml}` : `${tableHtml}${narrativeHtml}`;
+    const nextText = existingText ? `${existingText}\n\n${plainFallback}` : plainFallback;
+
+    await saveChapterNow(4, nextHtml, nextText);
+    setActiveChapterNum(4);
+    setCenterView("chapter");
+    setMobilePane("editor");
+    showToast(
+      "success",
+      "Tabel & draf narasi sudah masuk ke Bab IV dan tersimpan otomatis! Silakan tinjau dan sesuaikan di editor."
+    );
+  }
+
+  async function handleExportFullDocx() {
+    if (!project || isExportingDocx) return;
+    // Pastikan perubahan terakhir pada bab aktif tersimpan dulu sebelum merakit Word utuh
+    if (pendingContentRef.current && centerView === "chapter" && activeChapter) {
+      await saveChapterNow(
+        activeChapter.chapterNumber,
+        pendingContentRef.current.html,
+        pendingContentRef.current.text
+      );
+      pendingContentRef.current = null;
+    }
+
+    setIsExportingDocx(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/projects/${project.id}/export-docx`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showToast(
+          "error",
+          extractFriendlyError(
+            errData,
+            "Dokumen Word utuh belum berhasil dibuat. Tenang, seluruh naskah Anda tetap aman."
+          )
+        );
+        return;
+      }
+
+      const blob = await res.blob();
+      const disp = res.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="?([^"]+)"?/i);
+      const filename = match?.[1] || `skripsi_utuh_${project.campusCode}.docx`;
+
+      const remHeader = res.headers.get("X-Credits-Remaining");
+      if (remHeader !== null && !Number.isNaN(Number(remHeader))) {
+        setBalance(Number(remHeader));
+      }
+
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      setExportTipFile(filename);
+      showToast(
+        "success",
+        `Word utuh Bab I–V + Daftar Pustaka (${filename}) berhasil diunduh sesuai format ${campusLabel}!`
+      );
+    } catch {
+      showToast(
+        "error",
+        "Belum dapat mengunduh dokumen Word. Pastikan layanan pendamping aktif lalu coba lagi."
+      );
+    } finally {
+      setIsExportingDocx(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="container" style={{ padding: "56px 20px" }}>
@@ -447,9 +535,9 @@ export default function StudioWorkspacePage() {
             <div className="ws-chapter-nav">
               <button
                 type="button"
-                className={`ws-nav-item ${centerView === "spreadsheet_preview" ? "ws-nav-item-active" : ""}`}
+                className={`ws-nav-item ${centerView === "spreadsheet" ? "ws-nav-item-active" : ""}`}
                 onClick={() => {
-                  setCenterView("spreadsheet_preview");
+                  setCenterView("spreadsheet");
                   setMobilePane("editor");
                 }}
               >
@@ -457,7 +545,7 @@ export default function StudioWorkspacePage() {
                   <strong>Data Spreadsheet (Bab IV)</strong>
                   <div className="ws-nav-sub">Olah Excel/CSV &bull; {spreadsheetCost} Kredit</div>
                 </div>
-                <span className="status-pill status-idle">Segera</span>
+                <span className="status-pill status-done">Aktif</span>
               </button>
 
               <button
@@ -557,16 +645,38 @@ export default function StudioWorkspacePage() {
                     {isImportingDocx ? "Mengimpor..." : "Impor Word (.docx)"}
                   </button>
 
-                  <Link
-                    href="/format"
+                  <button
+                    type="button"
                     className="btn btn-primary"
                     style={{ padding: "7px 14px", fontSize: "0.84rem" }}
-                    title="Rapikan dan unduh file Word sesuai margin, spasi, dan nomor halaman kampus pilihan."
+                    disabled={isExportingDocx}
+                    onClick={handleExportFullDocx}
+                    title="Rakit seluruh Bab I–V dan Daftar Pustaka menjadi 1 file Word rapi sesuai pedoman kampus pilihan."
                   >
-                    Unduh Word Rapi Kampus ({formatCost} Kredit)
-                  </Link>
+                    {isExportingDocx
+                      ? "Menyiapkan Word..."
+                      : `Unduh Word Rapi Kampus (.docx) (${formatCost} Kredit)`}
+                  </button>
                 </div>
               </div>
+
+              {exportTipFile && (
+                <div className="export-tip-banner">
+                  <div>
+                    <strong>Tips Perbarui Daftar Isi 1 Klik ({exportTipFile}):</strong>{" "}
+                    Saat file dibuka di Microsoft Word, klik kanan pada area{" "}
+                    <strong>Daftar Isi</strong> lalu pilih <strong>Update Field</strong> (atau tekan{" "}
+                    <code>Ctrl+A</code> lalu <code>F9</code>) agar nomor halaman otomatis tampil rapi.
+                  </div>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => setExportTipFile(null)}
+                  >
+                    Tutup
+                  </button>
+                </div>
+              )}
 
               {/* Pita Panduan Subbab (Opsional Bisa Buka/Tutup) */}
               {activeChapter.outline.subchapters.length > 0 && (
@@ -701,26 +811,15 @@ export default function StudioWorkspacePage() {
             </div>
           )}
 
-          {centerView === "spreadsheet_preview" && (
-            <div className="ws-card">
-              <span className="badge-soft">Segera Aktif di Pembaruan Berikutnya</span>
-              <h2 style={{ fontSize: "1.25rem", marginTop: 10 }}>
-                Tab Data Spreadsheet (Bab IV) &mdash; {spreadsheetCost} Kredit
-              </h2>
-              <p style={{ color: "var(--muted)", marginTop: 8 }}>
-                Anda akan dapat mengunggah file Excel (`.xlsx`) atau `.csv` hasil kuesioner/observasi
-                lapangan. Angka statistik akan dihitung secara akurat terlebih dahulu, lalu asisten
-                membantu menyusun draf tabel dan narasi pembahasan Bab IV tanpa mengarang angka.
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ marginTop: 16 }}
-                onClick={() => setCenterView("chapter")}
-              >
-                Kembali ke Editor Naskah
-              </button>
-            </div>
+          {centerView === "spreadsheet" && (
+            <SpreadsheetPanel
+              projectId={project.id}
+              balance={balance}
+              onBalanceChange={(nextBal) => setBalance(nextBal)}
+              onInsertToBab4={handleInsertSpreadsheetToBab4}
+              onToast={showToast}
+              onBackToEditor={() => setCenterView("chapter")}
+            />
           )}
 
           {centerView === "defense_preview" && (

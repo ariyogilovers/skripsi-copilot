@@ -55,6 +55,7 @@ def get_demo_wallet() -> DemoWalletResponse:
     outline_rule = get_feature_rule(brand_config, "outline_generator")
     copilot_rule = get_feature_rule(brand_config, "chapter_copilot")
     revision_rule = get_feature_rule(brand_config, "revision_lab")
+    spreadsheet_rule = get_feature_rule(brand_config, "spreadsheet_analysis")
     return DemoWalletResponse(
         userId=str(wallet["user_id"]),
         planCode=str(wallet["plan_code"]),
@@ -66,6 +67,7 @@ def get_demo_wallet() -> DemoWalletResponse:
         outlineGeneratorCost=outline_rule.costCredits,
         chapterCopilotCost=copilot_rule.costCredits,
         revisionLabCost=revision_rule.costCredits,
+        spreadsheetAnalysisCost=spreadsheet_rule.costCredits,
     )
 
 
