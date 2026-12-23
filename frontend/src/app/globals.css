@@ -2933,7 +2933,7 @@ footer {
   font-family: inherit;
 }
 
-.npp-chap-pill:hover {
+.npp-chap-pill:not(.npp-chap-pill-active):hover {
   border-color: #2563eb;
 }
 
@@ -3619,7 +3619,7 @@ footer {
   transition: all 0.15s ease;
 }
 
-.npp-doc-pill:hover {
+.npp-doc-pill:not(.npp-doc-pill-active):hover {
   border-color: #2563eb;
   background: #ffffff;
 }
@@ -3630,7 +3630,8 @@ footer {
   line-height: 1.25;
 }
 
-.npp-doc-pill-active {
+.npp-doc-pill.npp-doc-pill-active,
+.npp-doc-pill.npp-doc-pill-active:hover {
   border-color: #0f2a4a;
   background: linear-gradient(135deg, #0f2a4a 0%, #1e3a8a 100%);
   box-shadow: 0 4px 12px rgba(15, 42, 74, 0.18);
