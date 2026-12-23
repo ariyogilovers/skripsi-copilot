@@ -192,6 +192,8 @@ class DemoWalletResponse(BaseModel):
     autoFormatCost: int
     journalSearchCost: int = 2
     outlineGeneratorCost: int = 5
+    chapterCopilotCost: int = 6
+    revisionLabCost: int = 8
 
 
 class JournalCitations(BaseModel):
@@ -400,4 +402,63 @@ class ChapterUpdateResponse(BaseModel):
 class ReferenceSaveResponse(BaseModel):
     reference: ProjectReferenceResponse
     alreadySaved: bool
+    totalReferences: int
+
+
+class ChapterCopilotRequest(BaseModel):
+    action: str = Field(default="draft_subchapter")
+    subchapterTitle: Optional[str] = None
+    guidancePoints: str = Field(default="")
+    currentText: Optional[str] = None
+    userId: Optional[str] = None
+
+
+class ChapterCopilotResponse(BaseModel):
+    chapterNumber: int
+    action: str
+    subchapterTitle: str
+    suggestedHtml: str
+    suggestedText: str
+    rationale: str
+    creditsDebited: int
+    creditsRemaining: int
+    providerUsed: str
+    ethicsReminder: str
+
+
+class ChapterReviseRequest(BaseModel):
+    sourceText: Optional[str] = None
+    advisorNotes: str = Field(default="")
+    mode: str = Field(default="answer_advisor")
+    userId: Optional[str] = None
+
+
+class RevisionBlock(BaseModel):
+    id: str
+    before: str
+    after: str
+    reason: str
+
+
+class ChapterReviseResponse(BaseModel):
+    chapterNumber: int
+    mode: str
+    blocks: List[RevisionBlock]
+    creditsDebited: int
+    creditsRemaining: int
+    providerUsed: str
+    ethicsReminder: str
+
+
+class ChapterImportDocxResponse(BaseModel):
+    chapter: ProjectChapterResponse
+    projectWordCount: int
+    progressPercent: int
+    importedParagraphs: int
+    fileName: str
+    creditsDebited: int = 0
+
+
+class ReferenceDeleteResponse(BaseModel):
+    deletedId: str
     totalReferences: int

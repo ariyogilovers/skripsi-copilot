@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile, status
 
 from app.config import get_settings, load_brand_config
 from app.db import DEMO_USER_ID, ensure_demo_user
 from app.schemas.models import (
+    ChapterCopilotRequest,
+    ChapterCopilotResponse,
+    ChapterImportDocxResponse,
+    ChapterReviseRequest,
+    ChapterReviseResponse,
     ChapterUpdateRequest,
     ChapterUpdateResponse,
     OutlineGenerateRequest,
@@ -18,6 +23,7 @@ from app.schemas.models import (
     ProjectListResponse,
     ProjectReferenceCreateRequest,
     ProjectUpdateRequest,
+    ReferenceDeleteResponse,
     ReferenceSaveResponse,
 )
 from app.services.credit_service import (
@@ -32,6 +38,10 @@ from app.services.studio_service import (
     generate_project_outline,
     get_project_detail,
     list_projects,
+    delete_project_reference,
+    import_docx_to_chapter,
+    run_chapter_copilot,
+    run_chapter_revision,
     save_project_reference,
     update_chapter_content,
     update_project,
@@ -202,3 +212,153 @@ def save_reference_endpoint(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except StudioValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{project_id}/chapters/{chapter_number}/copilot", response_model=ChapterCopilotResponse)
+def chapter_copilot_endpoint(
+    project_id: str,
+    chapter_number: int,
+    payload: ChapterCopilotRequest,
+    x_user_id: Optional[str] = Header(default=None),
+) -> ChapterCopilotResponse:
+    settings = get_settings()
+    brand_config = load_brand_config(settings.brand_config_path)
+    user_id = _resolve_effective_user(x_user_id, payload.userId)
+    try:
+        return run_chapter_copilot(
+            db_path=settings.sqlite_db_path,
+            brand_config=brand_config,
+            user_id=user_id,
+            project_id=project_id,
+            chapter_number=chapter_number,
+            payload=payload,
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StudioValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except WalletNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InsufficientCreditsError as exc:
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "code": "INSUFFICIENT_CREDITS",
+                "message": (
+                    f"Bantuan tulis subbab membutuhkan {exc.required_credits} kredit, "
+                    f"sedangkan sisa kredit Anda saat ini {exc.current_balance} kredit. "
+                    "Tenang, seluruh naskah Anda tetap tersimpan aman."
+                ),
+                "requiredCredits": exc.required_credits,
+                "currentBalance": exc.current_balance,
+                "shortfallCredits": exc.shortfall_credits,
+            },
+        ) from exc
+    except DailyFupExceededError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "DAILY_FUP_EXCEEDED",
+                "message": "Batas pemakaian wajar harian Anda sudah penuh hari ini. Kredit Anda tidak terpotong.",
+                "dailyUsed": exc.daily_used,
+                "dailyCap": exc.daily_cap,
+                "requiredCredits": exc.required_credits,
+            },
+        ) from exc
+
+
+@router.post("/{project_id}/chapters/{chapter_number}/revise", response_model=ChapterReviseResponse)
+def chapter_revise_endpoint(
+    project_id: str,
+    chapter_number: int,
+    payload: ChapterReviseRequest,
+    x_user_id: Optional[str] = Header(default=None),
+) -> ChapterReviseResponse:
+    settings = get_settings()
+    brand_config = load_brand_config(settings.brand_config_path)
+    user_id = _resolve_effective_user(x_user_id, payload.userId)
+    try:
+        return run_chapter_revision(
+            db_path=settings.sqlite_db_path,
+            brand_config=brand_config,
+            user_id=user_id,
+            project_id=project_id,
+            chapter_number=chapter_number,
+            payload=payload,
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StudioValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except WalletNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InsufficientCreditsError as exc:
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "code": "INSUFFICIENT_CREDITS",
+                "message": (
+                    f"Satu sesi Lab Revisi membutuhkan {exc.required_credits} kredit, "
+                    f"sedangkan sisa kredit Anda saat ini {exc.current_balance} kredit. "
+                    "Tenang, seluruh naskah Anda tetap tersimpan aman."
+                ),
+                "requiredCredits": exc.required_credits,
+                "currentBalance": exc.current_balance,
+                "shortfallCredits": exc.shortfall_credits,
+            },
+        ) from exc
+    except DailyFupExceededError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "DAILY_FUP_EXCEEDED",
+                "message": "Batas pemakaian harian Anda sudah penuh hari ini. Tenang, kredit Anda tidak terpotong.",
+                "dailyUsed": exc.daily_used,
+                "dailyCap": exc.daily_cap,
+                "requiredCredits": exc.required_credits,
+            },
+        ) from exc
+
+
+@router.post("/{project_id}/chapters/{chapter_number}/import-docx", response_model=ChapterImportDocxResponse)
+async def import_docx_chapter_endpoint(
+    project_id: str,
+    chapter_number: int,
+    file: UploadFile = File(...),
+    x_user_id: Optional[str] = Header(default=None),
+) -> ChapterImportDocxResponse:
+    settings = get_settings()
+    user_id = _resolve_effective_user(x_user_id)
+    raw_bytes = await file.read()
+    try:
+        return import_docx_to_chapter(
+            db_path=settings.sqlite_db_path,
+            user_id=user_id,
+            project_id=project_id,
+            chapter_number=chapter_number,
+            file_name=file.filename or "dokumen.docx",
+            raw_bytes=raw_bytes,
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StudioValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/{project_id}/references/{ref_id}", response_model=ReferenceDeleteResponse)
+def delete_reference_endpoint(
+    project_id: str,
+    ref_id: str,
+    x_user_id: Optional[str] = Header(default=None),
+) -> ReferenceDeleteResponse:
+    settings = get_settings()
+    user_id = _resolve_effective_user(x_user_id)
+    try:
+        return delete_project_reference(
+            db_path=settings.sqlite_db_path,
+            user_id=user_id,
+            project_id=project_id,
+            ref_id=ref_id,
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

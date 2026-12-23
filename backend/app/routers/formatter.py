@@ -53,6 +53,8 @@ def get_demo_wallet() -> DemoWalletResponse:
     rule = get_feature_rule(brand_config, "auto_format_docx")
     journal_rule = get_feature_rule(brand_config, "journal_doi_search")
     outline_rule = get_feature_rule(brand_config, "outline_generator")
+    copilot_rule = get_feature_rule(brand_config, "chapter_copilot")
+    revision_rule = get_feature_rule(brand_config, "revision_lab")
     return DemoWalletResponse(
         userId=str(wallet["user_id"]),
         planCode=str(wallet["plan_code"]),
@@ -62,6 +64,8 @@ def get_demo_wallet() -> DemoWalletResponse:
         autoFormatCost=rule.costCredits,
         journalSearchCost=journal_rule.costCredits,
         outlineGeneratorCost=outline_rule.costCredits,
+        chapterCopilotCost=copilot_rule.costCredits,
+        revisionLabCost=revision_rule.costCredits,
     )
 
 

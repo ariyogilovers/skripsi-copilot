@@ -580,35 +580,56 @@ export default function SkripsiStudioPage() {
                   {projects.map((proj) => {
                     const isSelected = !showWizard && activeProject?.id === proj.id;
                     return (
-                      <button
+                      <div
                         key={proj.id}
-                        type="button"
                         className={`project-card ${isSelected ? "project-card-active" : ""}`}
-                        onClick={() => loadProjectDetail(proj.id, true)}
                       >
-                        <div className="project-card-badges">
-                          <span className="badge-soft">{proj.degreeLevel}</span>
-                          <span className="badge-soft">
-                            {campusNameMap[proj.campusCode.toLowerCase()] || proj.campusCode.toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="project-card-title">{proj.title}</div>
-                        <div className="progress-meta">
-                          <span>Progres Bab I–V</span>
-                          <strong>{proj.progressPercent}%</strong>
-                        </div>
-                        <div className="progress-track">
-                          <div
-                            className="progress-fill"
-                            style={{ width: `${Math.max(4, proj.progressPercent)}%` }}
-                          />
-                        </div>
-                        <div className="project-card-foot">
-                          <span>{proj.wordCount} kata</span>
-                          <span>&bull;</span>
-                          <span>{proj.referenceCount} jurnal tersimpan</span>
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            textAlign: "left",
+                            padding: 0,
+                            cursor: "pointer",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 8,
+                            width: "100%",
+                          }}
+                          onClick={() => loadProjectDetail(proj.id, true)}
+                        >
+                          <div className="project-card-badges">
+                            <span className="badge-soft">{proj.degreeLevel}</span>
+                            <span className="badge-soft">
+                              {campusNameMap[proj.campusCode.toLowerCase()] || proj.campusCode.toUpperCase()}
+                            </span>
+                          </div>
+                          <div className="project-card-title">{proj.title}</div>
+                          <div className="progress-meta">
+                            <span>Progres Bab I–V</span>
+                            <strong>{proj.progressPercent}%</strong>
+                          </div>
+                          <div className="progress-track">
+                            <div
+                              className="progress-fill"
+                              style={{ width: `${Math.max(4, proj.progressPercent)}%` }}
+                            />
+                          </div>
+                          <div className="project-card-foot">
+                            <span>{proj.wordCount} kata</span>
+                            <span>&bull;</span>
+                            <span>{proj.referenceCount} jurnal tersimpan</span>
+                          </div>
+                        </button>
+                        <Link
+                          href={`/studio/${proj.id}`}
+                          className="btn btn-primary"
+                          style={{ width: "100%", padding: "7px 12px", fontSize: "0.84rem", marginTop: 4 }}
+                        >
+                          Buka Editor Skripsi &rarr;
+                        </Link>
+                      </div>
                     );
                   })}
                 </div>
@@ -824,9 +845,12 @@ export default function SkripsiStudioPage() {
                     </div>
 
                     <div className="action-row">
+                      <Link href={`/studio/${activeProject.id}`} className="btn btn-primary">
+                        Buka Editor Skripsi &rarr;
+                      </Link>
                       <button
                         type="button"
-                        className="btn btn-primary"
+                        className="btn btn-secondary"
                         disabled={isGenerating}
                         onClick={handleGenerateOutlineForActive}
                       >
@@ -838,9 +862,6 @@ export default function SkripsiStudioPage() {
                       </button>
                       <Link href="/jurnal" className="btn btn-secondary">
                         Cari Jurnal Asli
-                      </Link>
-                      <Link href="/format" className="btn btn-secondary">
-                        Auto-Format Word
                       </Link>
                     </div>
                   </div>

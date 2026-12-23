@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import html as html_lib
+import io
 import json
 import re
 import uuid
 from pathlib import Path
+
+from docx import Document as DocxDocument
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.db import get_connection, utc_now_iso
 from app.schemas.models import (
     BrandConfig,
+    ChapterCopilotRequest,
+    ChapterCopilotResponse,
+    ChapterImportDocxResponse,
     ChapterOutlineData,
+    ChapterReviseRequest,
+    ChapterReviseResponse,
     ChapterUpdateRequest,
     ChapterUpdateResponse,
     MethodologyRecommendation,
@@ -25,14 +34,20 @@ from app.schemas.models import (
     ProjectReferenceResponse,
     ProjectSummaryResponse,
     ProjectUpdateRequest,
+    ReferenceDeleteResponse,
     ReferenceSaveResponse,
+    RevisionBlock,
 )
 from app.services.credit_service import consume_user_credits, get_feature_rule
 from app.services.journal_service import normalize_doi
 from app.services.llm_adapter import (
     STUDIO_ETHICS_REMINDER,
     OutlineInput,
+    ChapterCopilotInput,
+    RevisionInput,
+    generate_chapter_copilot_content,
     generate_outline_content,
+    generate_revision_content,
 )
 
 DEFAULT_CHAPTERS: Tuple[Tuple[int, str, str], ...] = (
@@ -710,3 +725,287 @@ def save_project_reference(
         alreadySaved=already_saved,
         totalReferences=total_refs,
     )
+
+
+VALID_COPILOT_ACTIONS = {"draft_subchapter", "continue_paragraph", "sharpen_argument"}
+VALID_REVISION_MODES = {"academic_polish", "answer_advisor", "concise_flow"}
+MAX_IMPORT_DOCX_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+def run_chapter_copilot(
+    db_path: Path,
+    brand_config: BrandConfig,
+    user_id: str,
+    project_id: str,
+    chapter_number: int,
+    payload: ChapterCopilotRequest,
+) -> ChapterCopilotResponse:
+    if chapter_number < 1 or chapter_number > 5:
+        raise StudioValidationError("Nomor bab harus di antara Bab 1 sampai Bab 5. Kredit Anda tidak terpotong.")
+
+    project = get_project_detail(db_path, user_id, project_id)
+    chapter = next((c for c in project.chapters if c.chapterNumber == chapter_number), None)
+    if chapter is None:
+        raise ProjectNotFoundError("Bab tidak ditemukan pada proyek ini.")
+
+    action = (payload.action or "draft_subchapter").strip().lower()
+    if action not in VALID_COPILOT_ACTIONS:
+        raise StudioValidationError(
+            "Pilihan bantuan menulis tidak dikenal. Pilih Susun Draf Awal, Lanjutkan Paragraf, atau Pertajam Argumen. "
+            "Kredit Anda tidak terpotong."
+        )
+
+    subchapter_title = (payload.subchapterTitle or "").strip() or f"{chapter.chapterCode} {chapter.title}"
+    guidance_points = (payload.guidancePoints or "").strip()
+    current_text = (
+        payload.currentText if payload.currentText is not None else chapter.contentText
+    ).strip()
+
+    # Validasi kosong & panjang SEBELUM potong 6 kredit
+    if not guidance_points and not current_text and not (payload.subchapterTitle or "").strip():
+        raise StudioValidationError(
+            "Tulis 1-2 poin utama atau pilih subbab terlebih dahulu ya. Kredit Anda tidak terpotong."
+        )
+
+    rule = get_feature_rule(brand_config, "chapter_copilot")
+    total_chars = len(guidance_points) + len(current_text) + len(subchapter_title)
+    if total_chars > rule.maxInputChars:
+        raise StudioValidationError(
+            f"Teks masukan saat ini {total_chars} karakter, melebihi batas {rule.maxInputChars} karakter per sesi. "
+            "Pecah per subbab dulu ya. Tenang, kredit Anda tidak terpotong."
+        )
+
+    receipt = consume_user_credits(
+        db_path=db_path,
+        brand_config=brand_config,
+        user_id=user_id,
+        feature_code="chapter_copilot",
+        quantity=1,
+        reference_id=f"{project_id}:ch{chapter_number}",
+        description=f"Asisten Draf {chapter.chapterCode} ({action})",
+    )
+
+    result = generate_chapter_copilot_content(
+        ChapterCopilotInput(
+            topic=project.topic,
+            major=project.major,
+            research_object=project.researchObject,
+            degree_level=project.degreeLevel,
+            chapter_number=chapter.chapterNumber,
+            chapter_code=chapter.chapterCode,
+            chapter_title=chapter.title,
+            action=action,
+            subchapter_title=subchapter_title,
+            guidance_points=guidance_points,
+            current_text=current_text,
+        )
+    )
+
+    return ChapterCopilotResponse(
+        chapterNumber=chapter.chapterNumber,
+        action=action,
+        subchapterTitle=subchapter_title,
+        suggestedHtml=str(result["suggestedHtml"]),
+        suggestedText=str(result["suggestedText"]),
+        rationale=str(result["rationale"]),
+        creditsDebited=receipt.credits_debited,
+        creditsRemaining=receipt.balance_after,
+        providerUsed=str(result["providerUsed"]),
+        ethicsReminder=str(result["ethicsReminder"]),
+    )
+
+
+def run_chapter_revision(
+    db_path: Path,
+    brand_config: BrandConfig,
+    user_id: str,
+    project_id: str,
+    chapter_number: int,
+    payload: ChapterReviseRequest,
+) -> ChapterReviseResponse:
+    if chapter_number < 1 or chapter_number > 5:
+        raise StudioValidationError("Nomor bab harus di antara Bab 1 sampai Bab 5. Kredit Anda tidak terpotong.")
+
+    project = get_project_detail(db_path, user_id, project_id)
+    chapter = next((c for c in project.chapters if c.chapterNumber == chapter_number), None)
+    if chapter is None:
+        raise ProjectNotFoundError("Bab tidak ditemukan pada proyek ini.")
+
+    mode = (payload.mode or "answer_advisor").strip().lower()
+    if mode not in VALID_REVISION_MODES:
+        raise StudioValidationError(
+            "Pilihan gaya revisi tidak dikenal. Pilih Jawab Catatan Dosen, Rapikan Bahasa Akademik, atau Ringkas & Pertajam Alur. "
+            "Kredit Anda tidak terpotong."
+        )
+
+    source_text = (
+        payload.sourceText if payload.sourceText is not None else chapter.contentText
+    ).strip()
+    advisor_notes = (payload.advisorNotes or "").strip()
+
+    # Validasi ketat SEBELUM memotong 8 kredit (jaminan 0 kredit terpotong bila gagal!)
+    if not source_text:
+        raise StudioValidationError(
+            "Kotak naskah masih kosong. Tempel paragraf yang ingin direvisi atau tulis isi bab terlebih dahulu sebelum memulai. "
+            "Kredit Anda tidak terpotong."
+        )
+
+    if mode == "answer_advisor" and not advisor_notes:
+        raise StudioValidationError(
+            'Anda memilih fokus "Jawab Catatan Dosen", tapi kolom catatan pembimbing masih kosong. '
+            'Tulis singkat masukan dosen Anda, atau pilih gaya "Rapikan Bahasa Akademik" bila hanya ingin memperbaiki bahasa. '
+            "Kredit Anda tidak terpotong."
+        )
+
+    rule = get_feature_rule(brand_config, "revision_lab")
+    total_chars = len(source_text) + len(advisor_notes)
+    if total_chars > rule.maxInputChars:
+        raise StudioValidationError(
+            f"Teks yang Anda masukkan saat ini {total_chars} karakter, melebihi batas {rule.maxInputChars} karakter "
+            "(sekitar 3-5 halaman) per sesi agar hasil revisi tetap teliti. Coba pecah naskah Anda per subbab dulu ya. "
+            "Tenang, kredit Anda tidak terpotong."
+        )
+
+    receipt = consume_user_credits(
+        db_path=db_path,
+        brand_config=brand_config,
+        user_id=user_id,
+        feature_code="revision_lab",
+        quantity=1,
+        reference_id=f"{project_id}:rev:ch{chapter_number}",
+        description=f"Lab Revisi Dosen {chapter.chapterCode} ({mode})",
+    )
+
+    generated = generate_revision_content(
+        RevisionInput(
+            topic=project.topic,
+            major=project.major,
+            chapter_code=chapter.chapterCode,
+            source_text=source_text,
+            advisor_notes=advisor_notes,
+            mode=mode,
+        )
+    )
+
+    blocks = [RevisionBlock.model_validate(b) for b in generated.get("blocks", [])]
+    return ChapterReviseResponse(
+        chapterNumber=chapter.chapterNumber,
+        mode=mode,
+        blocks=blocks,
+        creditsDebited=receipt.credits_debited,
+        creditsRemaining=receipt.balance_after,
+        providerUsed=str(generated["providerUsed"]),
+        ethicsReminder=str(generated["ethicsReminder"]),
+    )
+
+
+def import_docx_to_chapter(
+    db_path: Path,
+    user_id: str,
+    project_id: str,
+    chapter_number: int,
+    file_name: str,
+    raw_bytes: bytes,
+) -> ChapterImportDocxResponse:
+    if chapter_number < 1 or chapter_number > 5:
+        raise StudioValidationError("Nomor bab harus di antara Bab 1 sampai Bab 5. Kredit Anda tidak terpotong.")
+
+    # Verify ownership
+    get_project_detail(db_path, user_id, project_id)
+
+    clean_name = (file_name or "dokumen.docx").strip()
+    if not clean_name.lower().endswith(".docx"):
+        raise StudioValidationError(
+            "Format file belum didukung. Pastikan file yang Anda unggah berakhiran .docx. Kredit Anda tidak terpotong."
+        )
+    if not raw_bytes:
+        raise StudioValidationError(
+            "File Word yang dipilih masih kosong. Pilih file .docx yang berisi teks naskah Anda. Kredit Anda tidak terpotong."
+        )
+    if len(raw_bytes) > MAX_IMPORT_DOCX_BYTES:
+        raise StudioValidationError(
+            "Ukuran file Word melebihi batas 10 MB. Coba kompres gambar atau pecah per bab dulu ya. Kredit Anda tidak terpotong."
+        )
+
+    try:
+        document = DocxDocument(io.BytesIO(raw_bytes))
+    except Exception as exc:
+        raise StudioValidationError(
+            "Maaf, isi teks dari file yang Anda unggah tidak bisa dibaca. Pastikan file berakhiran .docx, "
+            "tidak dikunci kata sandi, dan berisi teks ketikan (bukan hasil pindaian foto). Kredit Anda tidak terpotong."
+        ) from exc
+
+    html_parts: List[str] = []
+    text_parts: List[str] = []
+    for para in document.paragraphs:
+        text = re.sub(r"\s+", " ", (para.text or "").strip())
+        if not text:
+            continue
+        style_name = ((para.style.name if para.style else "") or "").lower()
+        escaped = html_lib.escape(text)
+        if "heading 1" in style_name or re.match(r"^BAB\s+[IVX0-9]+\b", text, flags=re.IGNORECASE):
+            html_parts.append(f"<h2>{escaped}</h2>")
+        elif "heading 2" in style_name or "heading 3" in style_name or re.match(r"^\d+\.\d+\s+", text):
+            html_parts.append(f"<h3>{escaped}</h3>")
+        else:
+            html_parts.append(f"<p>{escaped}</p>")
+        text_parts.append(text)
+
+    if not text_parts:
+        raise StudioValidationError(
+            "Maaf, isi teks dari file yang Anda unggah tidak ditemukan. Pastikan file .docx berisi teks ketikan "
+            "(bukan hasil pindaian foto). Kredit Anda tidak terpotong."
+        )
+
+    combined_html = "".join(html_parts)
+    combined_text = "\n\n".join(text_parts)
+
+    updated = update_chapter_content(
+        db_path=db_path,
+        user_id=user_id,
+        project_id=project_id,
+        chapter_number=chapter_number,
+        payload=ChapterUpdateRequest(
+            contentHtml=combined_html,
+            contentText=combined_text,
+        ),
+    )
+
+    return ChapterImportDocxResponse(
+        chapter=updated.chapter,
+        projectWordCount=updated.projectWordCount,
+        progressPercent=updated.progressPercent,
+        importedParagraphs=len(text_parts),
+        fileName=clean_name,
+        creditsDebited=0,
+    )
+
+
+def delete_project_reference(
+    db_path: Path,
+    user_id: str,
+    project_id: str,
+    ref_id: str,
+) -> ReferenceDeleteResponse:
+    get_project_detail(db_path, user_id, project_id)
+    now = utc_now_iso()
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "DELETE FROM project_references WHERE id = ? AND project_id = ?",
+            (ref_id, project_id),
+        )
+        if cur.rowcount == 0:
+            raise ProjectNotFoundError("Referensi tidak ditemukan pada Daftar Pustaka proyek ini.")
+        conn.execute(
+            "UPDATE projects SET updated_at = ? WHERE id = ?",
+            (now, project_id),
+        )
+        conn.commit()
+        total_refs = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM project_references WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()[0]
+        )
+
+    return ReferenceDeleteResponse(deletedId=ref_id, totalReferences=total_refs)
