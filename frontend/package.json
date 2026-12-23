@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
+    "build:check": "node -e \"const {execSync}=require('child_process');const fs=require('fs');const dir='.next-check';const ts='tsconfig.json';const origTs=fs.readFileSync(ts);try{fs.rmSync(dir,{recursive:true,force:true});execSync('npx next build',{stdio:'inherit',env:{...process.env,NEXT_DIST_DIR:dir}});}finally{fs.rmSync(dir,{recursive:true,force:true});fs.writeFileSync(ts,origTs);}\"",
     "start": "next start --port 3000",
     "typecheck": "tsc --noEmit"
   },

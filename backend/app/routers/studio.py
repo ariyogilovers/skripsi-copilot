@@ -23,6 +23,7 @@ from app.schemas.models import (
     ProjectListResponse,
     ProjectReferenceCreateRequest,
     ProjectUpdateRequest,
+    ProjectValidationResponse,
     ReferenceDeleteResponse,
     ReferenceSaveResponse,
     SpreadsheetAnalyzeResponse,
@@ -49,6 +50,7 @@ from app.services.studio_service import (
     update_chapter_content,
     update_project,
 )
+from app.services.studio_validator import validate_studio_project
 
 router = APIRouter(prefix="/api/projects", tags=["studio"])
 
@@ -505,3 +507,23 @@ def export_project_docx_endpoint(
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers=headers,
     )
+
+
+@router.post("/{project_id}/validate", response_model=ProjectValidationResponse)
+def validate_project_endpoint(
+    project_id: str,
+    x_user_id: Optional[str] = Header(default=None),
+) -> ProjectValidationResponse:
+    """Deterministic readiness & quality check (0 credits / always free before final export)."""
+    settings = get_settings()
+    campus_config = load_campus_profiles(settings.campus_profiles_path)
+    effective_user = _resolve_effective_user(x_user_id)
+    try:
+        return validate_studio_project(
+            db_path=settings.sqlite_db_path,
+            campus_config=campus_config,
+            user_id=effective_user,
+            project_id=project_id,
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

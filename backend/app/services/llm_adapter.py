@@ -536,12 +536,12 @@ def build_local_chapter_copilot(inp: ChapterCopilotInput) -> Dict[str, Any]:
         )
         p2 = (
             f"Untuk memperkuat argumen pada bagian ini, sertakan temuan aktual lapangan "
-            f"[Lengkapi dengan data lapangan/observasi Anda] serta sandingkan dengan rujukan "
-            f"ilmiah 5 tahun terakhir [Tambahkan sitasi jurnal asli ber-DOI Anda di sini]."
+            f"[PERLU_DATA_LAPANGAN] ([Lengkapi dengan data lapangan/observasi Anda]) serta sandingkan "
+            f"dengan rujukan ilmiah 5 tahun terakhir [PERLU_SITASI]."
         )
         rationale = (
             "Menyambungkan gagasan paragraf sebelumnya dengan kalimat transisi akademik, "
-            "lalu menyisipkan penanda data lapangan agar tidak ada angka rekayasa."
+            "lalu menyisipkan penanda celah jujur [PERLU_DATA_LAPANGAN] dan [PERLU_SITASI] agar tidak ada angka atau kutipan rekayasa."
             + (f" (Konteks terakhir dibaca: '{excerpt[:60]}...')" if excerpt else "")
         )
     elif action == "sharpen_argument":
@@ -552,12 +552,12 @@ def build_local_chapter_copilot(inp: ChapterCopilotInput) -> Dict[str, Any]:
         )
         p2 = (
             f"Dengan demikian, setiap klaim dalam bagian ini disarankan merujuk langsung pada "
-            f"bukti empiris yang Anda kumpulkan [Lengkapi dengan data lapangan/observasi Anda] "
-            f"dan diperkuat penelitian terdahulu yang relevan [Tambahkan sitasi jurnal asli ber-DOI Anda di sini]."
+            f"bukti empiris yang Anda kumpulkan [PERLU_DATA_LAPANGAN] ([Lengkapi dengan data lapangan/observasi Anda]) "
+            f"dan diperkuat penelitian terdahulu yang relevan [PERLU_SITASI]."
         )
         rationale = (
             "Mempertajam struktur argumen dari sekadar deskripsi menjadi analisis sebab-akibat "
-            "yang siap dipertanggungjawabkan saat bimbingan dan sidang."
+            "dengan penanda celah jujur [PERLU_DATA_LAPANGAN] dan [PERLU_SITASI] agar siap dipertanggungjawabkan saat bimbingan."
         )
     else:
         p1 = (
@@ -567,13 +567,13 @@ def build_local_chapter_copilot(inp: ChapterCopilotInput) -> Dict[str, Any]:
         )
         p2 = (
             f"Secara empiris, fenomena yang terjadi di {obj} perlu digambarkan secara objektif "
-            f"[Lengkapi dengan data lapangan/observasi Anda] agar selaras dengan rumusan masalah "
+            f"[PERLU_DATA_LAPANGAN] ([Lengkapi dengan data lapangan/observasi Anda]) agar selaras dengan rumusan masalah "
             f"penelitian. Kerangka penjelasan pada subbab ini juga dianjurkan merujuk pada literatur "
-            f"ilmiah terkini [Tambahkan sitasi jurnal asli ber-DOI Anda di sini]."
+            f"ilmiah terkini [PERLU_SITASI]."
         )
         rationale = (
             f"Menyusun draf awal 2 paragraf yang rapi untuk {sub_title} sesuai jenjang {inp.degree_level}, "
-            "dengan placeholder eksplisit agar data dan rujukan tetap 100% berasal dari Anda."
+            "dengan penanda celah jujur [PERLU_DATA_LAPANGAN] dan [PERLU_SITASI] agar data dan rujukan tetap 100% berasal dari Anda."
         )
 
     paragraphs = [p1, p2]
@@ -764,8 +764,8 @@ def generate_chapter_copilot_content(inp: ChapterCopilotInput) -> Dict[str, Any]
 
     prompt = (
         "Anda adalah asisten penulisan skripsi bahasa Indonesia yang etis (bukan joki). "
-        "DILARANG mengarang angka statistik atau judul jurnal palsu; gunakan placeholder "
-        "[Lengkapi dengan data lapangan/observasi Anda] bila butuh data. "
+        "DILARANG mengarang angka statistik atau judul jurnal palsu; wajib sertakan penanda celah jujur "
+        "[PERLU_DATA_LAPANGAN] bila butuh data observasi/lapangan dan [PERLU_SITASI] bila butuh rujukan jurnal asli. "
         "Kembalikan JSON valid dengan kunci: suggestedText (string 2 paragraf akademik), "
         "rationale (string 1-2 kalimat alasan struktur). "
         f"Topik: {inp.topic}; Jurusan: {inp.major}; Objek: {inp.research_object}; "

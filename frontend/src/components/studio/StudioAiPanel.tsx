@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { getCreditRule } from "@/config/brand.config";
+import StudioDraftReviewPanel from "./StudioDraftReviewPanel";
 import {
   CopilotSuggestion,
   extractFriendlyError,
@@ -21,6 +22,7 @@ type RevisionMode = "answer_advisor" | "academic_polish" | "concise_flow";
 interface StudioAiPanelProps {
   project: ProjectDetail;
   chapter: ProjectChapter;
+  hasSpreadsheetData?: boolean;
   getEditorPlainText: () => string;
   getEditorSelectedText: () => string;
   onInsertHtml: (html: string) => void;
@@ -65,6 +67,7 @@ const REVISION_MODES: { value: RevisionMode; label: string; desc: string }[] = [
 export default function StudioAiPanel({
   project,
   chapter,
+  hasSpreadsheetData = false,
   getEditorPlainText,
   getEditorSelectedText,
   onInsertHtml,
@@ -86,8 +89,6 @@ export default function StudioAiPanel({
   const [guidancePoints, setGuidancePoints] = useState<string>("");
   const [isCopilotLoading, setIsCopilotLoading] = useState(false);
   const [copilotResult, setCopilotResult] = useState<CopilotSuggestion | null>(null);
-  const [isEditingSuggestion, setIsEditingSuggestion] = useState(false);
-  const [editedSuggestionText, setEditedSuggestionText] = useState("");
 
   // Tab 2: Lab Revisi Dosen
   const [reviseMode, setReviseMode] = useState<RevisionMode>("answer_advisor");
@@ -97,11 +98,8 @@ export default function StudioAiPanel({
   const [isReviseLoading, setIsReviseLoading] = useState(false);
   const [revisionBlocks, setRevisionBlocks] = useState<RevisionBlock[]>([]);
   const [revisionEthics, setRevisionEthics] = useState<string>("");
-  const [blockDecisions, setBlockDecisions] = useState<Record<string, "applied" | "kept">>({});
-  const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
-  const [editingBlockDraft, setEditingBlockDraft] = useState<string>("");
 
-  // Tab 3: Jurnal Asli (DOI)
+  // Tab 3: Jurnal Asli
   const [journalQuery, setJournalQuery] = useState<string>(project.topic || "");
   const [yearWindow, setYearWindow] = useState<"5" | "10" | "all">("5");
   const [isSearchingJournals, setIsSearchingJournals] = useState(false);
@@ -112,11 +110,12 @@ export default function StudioAiPanel({
   );
   const [savingDoi, setSavingDoi] = useState<string | null>(null);
 
-  const citationStyleKey = project.citationStyle.toLowerCase() === "ieee"
-    ? "ieee"
-    : project.citationStyle.toLowerCase() === "harvard"
-    ? "harvard"
-    : "apa7";
+  const citationStyleKey =
+    project.citationStyle.toLowerCase() === "ieee"
+      ? "ieee"
+      : project.citationStyle.toLowerCase() === "harvard"
+      ? "harvard"
+      : "apa7";
 
   const activeSourceForRevision = useEditorSource
     ? getEditorSelectedText() || getEditorPlainText() || chapter.contentText
@@ -161,14 +160,12 @@ export default function StudioAiPanel({
         return;
       }
       setCopilotResult(data);
-      setEditedSuggestionText(data.suggestedText || "");
-      setIsEditingSuggestion(false);
       if (typeof data.creditsRemaining === "number") {
         onBalanceChange(data.creditsRemaining);
       }
       onToast(
         "success",
-        `Saran draf siap ditinjau (${data.creditsDebited} kredit terpakai).`
+        `Bahan draf siap ditinjau (${data.creditsDebited} kredit terpakai). Periksa sumber lalu pilih tindakan Anda.`
       );
     } catch {
       onToast("error", "Koneksi ke layanan lokal sedang tidak tersedia.");
@@ -177,26 +174,8 @@ export default function StudioAiPanel({
     }
   }
 
-  function handleInsertCopilot() {
-    if (!copilotResult) return;
-    const textToInsert = isEditingSuggestion ? editedSuggestionText : copilotResult.suggestedText;
-    const htmlToInsert = textToInsert
-      .split(/\n\s*\n+/)
-      .filter((p) => p.trim())
-      .map(
-        (p) =>
-          `<p>${p.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`
-      )
-      .join("");
-    onInsertHtml(htmlToInsert || copilotResult.suggestedHtml);
-    onToast("success", "Saran disisipkan ke editor! Silakan sesuaikan dengan data asli Anda.");
-    setCopilotResult(null);
-    setIsEditingSuggestion(false);
-  }
-
-  async function handleRunRevision(event: FormEvent) {
-    event.preventDefault();
-    const src = activeSourceForRevision.trim();
+  async function callReviseService(sourceText: string, note: string, mode: RevisionMode) {
+    const src = sourceText.trim();
     if (!src) {
       onToast(
         "error",
@@ -204,14 +183,14 @@ export default function StudioAiPanel({
       );
       return;
     }
-    if (reviseMode === "answer_advisor" && !advisorNotes.trim()) {
+    if (mode === "answer_advisor" && !note.trim()) {
       onToast(
         "error",
         'Anda memilih "Jawab Catatan Dosen", tetapi catatan pembimbing masih kosong. Kredit Anda tidak terpotong.'
       );
       return;
     }
-    if (src.length + advisorNotes.trim().length > 12000) {
+    if (src.length + note.trim().length > 12000) {
       onToast(
         "error",
         "Naskah melebihi batas 12.000 karakter per sesi. Pecah per subbab dulu ya. Kredit Anda tidak terpotong."
@@ -228,8 +207,8 @@ export default function StudioAiPanel({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             sourceText: src,
-            advisorNotes: advisorNotes.trim(),
-            mode: reviseMode,
+            advisorNotes: note.trim(),
+            mode,
           }),
         }
       );
@@ -240,14 +219,14 @@ export default function StudioAiPanel({
       }
       setRevisionBlocks(Array.isArray(data.blocks) ? data.blocks : []);
       setRevisionEthics(data.ethicsReminder || "");
-      setBlockDecisions({});
-      setEditingBlockId(null);
+      setCopilotResult(null);
+      setActiveTab("revise");
       if (typeof data.creditsRemaining === "number") {
         onBalanceChange(data.creditsRemaining);
       }
       onToast(
         "success",
-        `Saran perbaikan siap ditinjau (${data.creditsDebited} kredit terpakai).`
+        `Bahan revisi siap ditinjau (${data.creditsDebited} kredit terpakai).`
       );
     } catch {
       onToast("error", "Koneksi ke layanan lokal sedang tidak tersedia.");
@@ -256,12 +235,38 @@ export default function StudioAiPanel({
     }
   }
 
-  function handleApplyRevisionBlock(block: RevisionBlock, customAfter?: string) {
-    const finalText = (customAfter ?? block.after).trim();
-    onReplaceText(block.before, finalText);
-    setBlockDecisions((prev) => ({ ...prev, [block.id]: "applied" }));
-    setEditingBlockId(null);
-    onToast("success", "Saran perbaikan berhasil diterapkan ke editor!");
+  async function handleRunRevision(event: FormEvent) {
+    event.preventDefault();
+    await callReviseService(activeSourceForRevision, advisorNotes, reviseMode);
+  }
+
+  function handleUseCopilotDraft(finalText: string) {
+    const htmlToInsert = finalText
+      .split(/\n\s*\n+/)
+      .filter((p) => p.trim())
+      .map(
+        (p) =>
+          `<p>${p.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`
+      )
+      .join("");
+    onInsertHtml(htmlToInsert || copilotResult?.suggestedHtml || "");
+    onToast(
+      "success",
+      "Bahan draf berhasil dimasukkan ke naskah. Silakan sunting lagi sesuai gaya tulisan Anda."
+    );
+    setCopilotResult(null);
+  }
+
+  function handleUseRevisionBlocks(_finalText: string, blocks?: RevisionBlock[]) {
+    const list = blocks && blocks.length > 0 ? blocks : revisionBlocks;
+    for (const block of list) {
+      onReplaceText(block.before, block.after);
+    }
+    onToast(
+      "success",
+      "Bahan revisi berhasil diterapkan ke naskah. Silakan periksa kembali alur kalimat Anda."
+    );
+    setRevisionBlocks([]);
   }
 
   async function handleSearchJournals(event: FormEvent) {
@@ -345,20 +350,26 @@ export default function StudioAiPanel({
       });
       if (res.ok) {
         await onReferenceSaved();
-        onToast("success", "Sitasi disisipkan ke editor & tersimpan di Daftar Pustaka!");
+        onToast("success", "Sitasi disisipkan ke editor & tersimpan di Bank Pustaka!");
       } else {
-        onToast("error", "Sitasi disisipkan ke editor, namun gagal menyimpan ke Daftar Pustaka.");
+        onToast("error", "Sitasi disisipkan ke editor, namun gagal menyimpan ke Bank Pustaka.");
       }
     } catch {
-      onToast("error", "Gagal menyimpan referensi ke Daftar Pustaka proyek.");
+      onToast("error", "Gagal menyimpan referensi ke Bank Pustaka proyek.");
     } finally {
       setSavingDoi(null);
     }
   }
 
+  const evidencePayload = {
+    references: project.references,
+    hasSpreadsheetData,
+    chapterLabel: `${chapter.chapterCode} ${chapter.title}`,
+  };
+
   return (
     <div className="ai-panel-card">
-      <div className="ai-panel-tabs" role="tablist" aria-label="Asisten Skripsi AI">
+      <div className="ai-panel-tabs" role="tablist" aria-label="Asisten Penyusun Draf">
         <button
           type="button"
           role="tab"
@@ -386,17 +397,17 @@ export default function StudioAiPanel({
           className={`ai-tab-btn ${activeTab === "journals" ? "ai-tab-active" : ""}`}
           onClick={() => setActiveTab("journals")}
         >
-          Jurnal Asli
+          Jurnal Cepat
           <span>{journalCost} kredit</span>
         </button>
       </div>
 
-      {/* TAB 1: BANTU TULIS SUBBAB */}
+      {/* TAB 1: BANTU TULIS SUBBAB + PANEL TINJAU BAHAN DRAF */}
       {activeTab === "copilot" && (
         <div className="ai-tab-body">
           <div className="ai-tab-meta">
-            <strong>Asisten Draf &amp; Alur Subbab</strong>
-            <span>Biaya: {copilotCost} kredit per saran &bull; Maks. 12.000 karakter</span>
+            <strong>Asisten Bahan Draf Subbab</strong>
+            <span>Biaya: {copilotCost} kredit per bahan &bull; Tidak menimpa naskah otomatis</span>
           </div>
 
           <form onSubmit={handleRunCopilot} className="studio-form" style={{ gap: 10 }}>
@@ -435,14 +446,14 @@ export default function StudioAiPanel({
 
             <div className="field">
               <label htmlFor="copilot-points">
-                Poin Utama atau Data Anda (Agar Sesuai Penelitian Anda)
+                Poin Utama atau Fakta Penelitian Anda
               </label>
               <textarea
                 id="copilot-points"
                 rows={4}
                 value={guidancePoints}
                 onChange={(e) => setGuidancePoints(e.target.value)}
-                placeholder='Tulis 2-3 poin yang ingin dibahas, misal: "Fokus ke kendala adopsi QRIS pada 30 UMKM kuliner di Bandung berdasarkan observasi awal."'
+                placeholder='Tulis 2-3 poin utama, misal: "Fokus pada kendala adopsi QRIS pada 30 UMKM kuliner di Bandung sesuai observasi awal."'
               />
             </div>
 
@@ -453,71 +464,48 @@ export default function StudioAiPanel({
               style={{ width: "100%" }}
             >
               {isCopilotLoading
-                ? "Sedang menyusun saran paragraf..."
-                : `Buat Saran Paragraf (${copilotCost} Kredit)`}
+                ? "Sedang menyiapkan bahan draf..."
+                : `Siapkan Bahan Draf untuk Ditinjau (${copilotCost} Kredit)`}
             </button>
           </form>
 
           {copilotResult && (
-            <div className="ai-result-card">
-              <div className="badge-soft">Saran untuk {copilotResult.subchapterTitle}</div>
-              <p className="ai-rationale">
-                <strong>Catatan Asisten:</strong> {copilotResult.rationale}
-              </p>
-
-              {isEditingSuggestion ? (
-                <textarea
-                  rows={6}
-                  value={editedSuggestionText}
-                  onChange={(e) => setEditedSuggestionText(e.target.value)}
-                  style={{ width: "100%" }}
-                />
-              ) : (
-                <div className="ai-suggestion-preview">{copilotResult.suggestedText}</div>
-              )}
-
-              <div className="action-row">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ flex: 1 }}
-                  onClick={handleInsertCopilot}
-                >
-                  Sisipkan ke Editor
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setIsEditingSuggestion((prev) => !prev)}
-                >
-                  {isEditingSuggestion ? "Selesai Edit" : "Edit"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setCopilotResult(null)}
-                >
-                  Abaikan
-                </button>
-              </div>
-            </div>
+            <StudioDraftReviewPanel
+              key={`copilot-${copilotResult.subchapterTitle}-${copilotResult.suggestedText.length}`}
+              mode="copilot"
+              title={copilotResult.subchapterTitle}
+              rationale={copilotResult.rationale}
+              ethicsReminder={copilotResult.ethicsReminder}
+              draftText={copilotResult.suggestedText}
+              evidence={evidencePayload}
+              isRevising={isReviseLoading}
+              revisionCostCredits={reviseCost}
+              onUseToManuscript={handleUseCopilotDraft}
+              onRequestRevisionWithNote={async (note, sourceText) => {
+                await callReviseService(sourceText, note, "answer_advisor");
+              }}
+              onIgnore={() => {
+                setCopilotResult(null);
+                onToast("success", "Bahan draf diabaikan. Naskah asli Anda tetap utuh.");
+              }}
+            />
           )}
 
           <p className="ai-ethics-note">
-            Bukan joki otomatis: tinjau kembali setiap kalimat dan pastikan fakta lapangan serta
-            angkanya 100% sesuai penelitian Anda.
+            Kendali penuh di tangan Anda: setiap saran tampil dulu di Panel Tinjau Bahan agar Anda
+            bisa mengecek sumber dan celah data sebelum memasukkannya ke naskah.
           </p>
         </div>
       )}
 
-      {/* TAB 2: LAB REVISI DOSEN */}
+      {/* TAB 2: LAB REVISI DOSEN + PANEL TINJAU BAHAN DRAF */}
       {activeTab === "revise" && (
         <div className="ai-tab-body">
           <div className="ai-tab-meta">
             <strong>Lab Revisi Catatan Dosen &amp; Parafrase</strong>
             <span>
-              Biaya: {reviseCost} kredit per sesi &bull; {revisionCharCount.toLocaleString("id-ID")}{" "}
-              / 12.000 karakter
+              Biaya: {reviseCost} kredit per sesi &bull;{" "}
+              {revisionCharCount.toLocaleString("id-ID")} / 12.000 karakter
             </span>
           </div>
 
@@ -559,7 +547,7 @@ export default function StudioAiPanel({
                 rows={3}
                 value={advisorNotes}
                 onChange={(e) => setAdvisorNotes(e.target.value)}
-                placeholder='Salin komentar dosen Anda, misal: "Bahasa masih terlalu santai dan belum mengaitkan temuan ke rumusan masalah."'
+                placeholder='Salin masukan dosen, misal: "Bahasa masih terlalu santai dan belum menjawab rumusan masalah."'
               />
               <div className="chip-row">
                 {ADVISOR_CHIPS.map((chip) => (
@@ -600,109 +588,38 @@ export default function StudioAiPanel({
             >
               {isReviseLoading
                 ? "Sedang membaca naskah & catatan dosen..."
-                : `Buat Saran Perbaikan (${reviseCost} Kredit)`}
+                : `Siapkan Bahan Revisi untuk Ditinjau (${reviseCost} Kredit)`}
             </button>
           </form>
 
           {revisionBlocks.length > 0 && (
-            <div className="revision-results">
-              {revisionEthics && <p className="ai-ethics-note">{revisionEthics}</p>}
-              {revisionBlocks.map((block, idx) => {
-                const decision = blockDecisions[block.id];
-                const isEditingThis = editingBlockId === block.id;
-                return (
-                  <div key={block.id} className="revision-diff-card">
-                    <div className="studio-panel-head" style={{ marginBottom: 8 }}>
-                      <span className="badge-soft">Paragraf {idx + 1}</span>
-                      {decision === "applied" && (
-                        <span className="status-pill status-done">Dipakai</span>
-                      )}
-                      {decision === "kept" && (
-                        <span className="status-pill status-idle">Tetap Asli</span>
-                      )}
-                    </div>
-
-                    <div className="diff-before">
-                      <div className="diff-label">Sebelum (Teks Asli)</div>
-                      <p>{block.before}</p>
-                    </div>
-
-                    <div className="diff-after">
-                      <div className="diff-label">Sesudah (Saran Perbaikan)</div>
-                      {isEditingThis ? (
-                        <textarea
-                          rows={4}
-                          value={editingBlockDraft}
-                          onChange={(e) => setEditingBlockDraft(e.target.value)}
-                          style={{ width: "100%" }}
-                        />
-                      ) : (
-                        <p>{block.after}</p>
-                      )}
-                    </div>
-
-                    <div className="diff-reason">
-                      <strong>Kenapa Diperbaiki?</strong> {block.reason}
-                    </div>
-
-                    <div className="action-row" style={{ marginTop: 8 }}>
-                      {isEditingThis ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            onClick={() => handleApplyRevisionBlock(block, editingBlockDraft)}
-                          >
-                            Simpan Suntingan ke Editor
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() => setEditingBlockId(null)}
-                          >
-                            Batal
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            onClick={() => handleApplyRevisionBlock(block)}
-                          >
-                            Pakai Saran Ini
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() => {
-                              setEditingBlockId(block.id);
-                              setEditingBlockDraft(block.after);
-                            }}
-                          >
-                            Edit Sendiri
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() =>
-                              setBlockDecisions((prev) => ({ ...prev, [block.id]: "kept" }))
-                            }
-                          >
-                            Biarkan Asli
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <StudioDraftReviewPanel
+              key={`rev-${revisionBlocks.map((b) => b.id).join("-")}-${revisionBlocks[0]?.after.length ?? 0}`}
+              mode="revision"
+              title={`Usulan Revisi (${revisionBlocks.length} Paragraf)`}
+              rationale="Bandingkan kolom Sebelum vs Sesudah. Seluruh angka penelitian asli dijaga tetap utuh."
+              ethicsReminder={
+                revisionEthics ||
+                "100% Karya Sendiri — tinjau kembali setiap perbaikan sebelum memasukkannya ke naskah."
+              }
+              revisionBlocks={revisionBlocks}
+              evidence={evidencePayload}
+              isRevising={isReviseLoading}
+              revisionCostCredits={reviseCost}
+              onUseToManuscript={handleUseRevisionBlocks}
+              onRequestRevisionWithNote={async (note, sourceText) => {
+                await callReviseService(sourceText, note, "answer_advisor");
+              }}
+              onIgnore={() => {
+                setRevisionBlocks([]);
+                onToast("success", "Usulan revisi diabaikan. Naskah asli Anda tetap utuh.");
+              }}
+            />
           )}
         </div>
       )}
 
-      {/* TAB 3: JURNAL ASLI (DOI) */}
+      {/* TAB 3: JURNAL CEPAT */}
       {activeTab === "journals" && (
         <div className="ai-tab-body">
           <div className="ai-tab-meta">
@@ -786,7 +703,7 @@ export default function StudioAiPanel({
                     >
                       {savingDoi === art.doi
                         ? "Menyisipkan..."
-                        : "Sisipkan Sitasi & Masukkan ke Daftar Pustaka"}
+                        : "Sisipkan Sitasi & Simpan Pustaka"}
                     </button>
                     <a
                       href={art.doiUrl}

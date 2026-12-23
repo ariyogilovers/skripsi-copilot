@@ -178,6 +178,59 @@ export interface SpreadsheetAnalysisResult {
   credits_remaining: number;
 }
 
+export type StageStatus = "complete" | "in_progress" | "attention" | "pending";
+
+export interface StageValidationItem {
+  stageNumber: number;
+  stageKey: string;
+  title: string;
+  status: StageStatus;
+  statusLabel: string;
+  metric: string;
+}
+
+export interface ValidationCheckItem {
+  code: string;
+  title: string;
+  status: "pass" | "warn" | "missing";
+  statusLabel: string;
+  message: string;
+  actionHint: string;
+  targetStage: number;
+}
+
+export interface GapMarkerItem {
+  chapterNumber: number;
+  chapterCode: string;
+  marker: string;
+  excerpt: string;
+  suggestion: string;
+}
+
+export interface ChapterWordStat {
+  chapterNumber: number;
+  chapterCode: string;
+  title: string;
+  wordCount: number;
+  status: string;
+  assessment: "empty" | "short" | "adequate";
+}
+
+export interface ProjectValidationResult {
+  project_id: string;
+  readiness_score: number;
+  readiness_label: string;
+  credits_debited: number;
+  stages: StageValidationItem[];
+  checks: ValidationCheckItem[];
+  gap_markers: GapMarkerItem[];
+  chapter_stats: ChapterWordStat[];
+  unmatched_citations: string[];
+  has_spreadsheet_data: boolean;
+  has_exported_docx: boolean;
+  summary: string;
+}
+
 export function extractFriendlyError(data: unknown, fallback: string): string {
   if (!data || typeof data !== "object") return fallback;
   const detail = (data as { detail?: unknown }).detail;

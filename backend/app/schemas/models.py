@@ -515,3 +515,54 @@ class SpreadsheetAnalyzeResponse(BaseModel):
     provider_used: str
     credits_debited: int
     credits_remaining: int
+
+
+class StageValidationItem(BaseModel):
+    stageNumber: int
+    stageKey: str
+    title: str
+    status: str  # complete | in_progress | attention | pending
+    statusLabel: str
+    metric: str
+
+
+class ValidationCheckItem(BaseModel):
+    code: str
+    title: str
+    status: str  # pass | warn | missing
+    statusLabel: str
+    message: str
+    actionHint: str
+    targetStage: int
+
+
+class GapMarkerItem(BaseModel):
+    chapterNumber: int
+    chapterCode: str
+    marker: str
+    excerpt: str
+    suggestion: str
+
+
+class ChapterWordStat(BaseModel):
+    chapterNumber: int
+    chapterCode: str
+    title: str
+    wordCount: int
+    status: str
+    assessment: str  # empty | short | adequate
+
+
+class ProjectValidationResponse(BaseModel):
+    project_id: str
+    readiness_score: int = Field(ge=0, le=100)
+    readiness_label: str
+    credits_debited: int = 0
+    stages: List[StageValidationItem]
+    checks: List[ValidationCheckItem]
+    gap_markers: List[GapMarkerItem]
+    chapter_stats: List[ChapterWordStat]
+    unmatched_citations: List[str] = Field(default_factory=list)
+    has_spreadsheet_data: bool = False
+    has_exported_docx: bool = False
+    summary: str

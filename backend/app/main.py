@@ -12,7 +12,7 @@ from app.db import init_db
 from app.routers.brand import router as brand_router
 from app.routers.credits import router as credits_router
 from app.routers.formatter import router as formatter_router
-from app.routers.health import router as health_router
+from app.routers.health import health_check, router as health_router
 from app.routers.journals import router as journals_router
 from app.routers.studio import router as studio_router
 
@@ -49,6 +49,7 @@ def create_app() -> FastAPI:
         ],
     )
     app.include_router(health_router)
+    app.add_api_route("/health", health_check, methods=["GET"], tags=["health"])
     app.include_router(brand_router)
     app.include_router(credits_router)
     app.include_router(formatter_router)
